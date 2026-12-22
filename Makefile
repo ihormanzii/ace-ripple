@@ -1,0 +1,29 @@
+APP := builds/Derived/Build/Products/Release/Ace Ripple.app
+OUTPACE_SRC ?= builds/outpace-engine
+SWIFTC := swiftc -swift-version 6 -strict-concurrency=complete -warnings-as-errors
+.PHONY: app test dmg
+
+app:
+	sh Scripts/build-engine.sh "$(OUTPACE_SRC)"
+	mkdir -p builds/Ripple.iconset
+	$(SWIFTC) Sources/RippleMark.swift Scripts/Icon.swift -o builds/icon
+	builds/icon
+	iconutil -c icns builds/Ripple.iconset -o builds/Ripple.icns
+	xcodebuild -quiet -project AceRipple.xcodeproj -scheme AceRipple -configuration Release \
+	  -destination 'platform=macOS,arch=arm64' -derivedDataPath builds/Derived CODE_SIGNING_ALLOWED=NO build
+	ditto builds/engine/licenses "$(APP)/Contents/Resources/Outpace"
+	cp LICENSE builds/Ripple.icns "$(APP)/Contents/Resources/"
+	cp builds/engine/outpace-bin "$(APP)/Contents/MacOS/outpace"
+	codesign --force --sign - --timestamp=none "$(APP)/Contents/MacOS/outpace"
+	codesign --force --sign - --timestamp=none "$(APP)"
+	codesign --verify --strict --deep "$(APP)"
+
+test:
+	mkdir -p builds
+	$(SWIFTC) Tests/Check.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
+	builds/check
+	$(SWIFTC) Tests/RelayHarness.swift Sources/Engine/LiveRelay.swift -o builds/relay-test
+	python3 Tests/test-relay.py
+
+dmg: app
+	bash Scripts/package.sh "$(APP)"

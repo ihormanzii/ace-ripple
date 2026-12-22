@@ -1,0 +1,25 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  ACED00000000000000000001 = {isa = PBXProject; buildConfigurationList = ACED00000000000000000002; developmentRegion = en; knownRegions = (en, Base); mainGroup = ACED00000000000000000003; productRefGroup = ACED00000000000000000004; projectDirPath = ""; targets = (ACED00000000000000000005); };
+  ACED00000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (ACED00000000000000000006, ACED00000000000000000007); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  ACED00000000000000000003 = {isa = PBXGroup; children = (ACED00000000000000000008, ACED00000000000000000009, ACED00000000000000000004); sourceTree = "<group>"; };
+  ACED00000000000000000004 = {isa = PBXGroup; children = (ACED00000000000000000010); name = Products; sourceTree = "<group>"; };
+  ACED00000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = ACED00000000000000000011; buildPhases = (ACED00000000000000000012, ACED00000000000000000013, ACED00000000000000000014); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (ACED00000000000000000008); name = AceRipple; productName = "Ace Ripple"; productReference = ACED00000000000000000010; productType = "com.apple.product-type.application"; };
+  ACED00000000000000000006 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+  ACED00000000000000000007 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; };
+  ACED00000000000000000008 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources; sourceTree = "<group>"; };
+  ACED00000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Resources/App.xcconfig; sourceTree = "<group>"; };
+  ACED00000000000000000010 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = "Ace Ripple.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+  ACED00000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (ACED00000000000000000015, ACED00000000000000000016); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  ACED00000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  ACED00000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  ACED00000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  ACED00000000000000000015 = {isa = XCBuildConfiguration; baseConfigurationReference = ACED00000000000000000009; buildSettings = {}; name = Debug; };
+  ACED00000000000000000016 = {isa = XCBuildConfiguration; baseConfigurationReference = ACED00000000000000000009; buildSettings = {}; name = Release; };
+ };
+ rootObject = ACED00000000000000000001;
+}
