@@ -15,15 +15,18 @@ The app is ad hoc signed and not notarized. See [Apple’s guide](https://suppor
 
 ## Ace Ripple vs. Ace Link
 
-Ace Ripple bundles native Outpace 1.5.1. The Ace Link 3.5.0 fork ran Ace Stream 3.2.17 in Docker.
+Ace Ripple bundles native Outpace 1.5.1. The [original Ace Link 2.1.0](https://github.com/blaise-io/acelink/tree/697f88ccef910e763be56471cf748688529cc005) runs Ace Stream 3.2.3 in an x86-64 Docker container.
 
-| Engine benchmark | Ace Link 3.5.0 | Ace Ripple | Reduction |
+| Engine benchmark | Ace Link 2.1.0 | Ace Ripple 1.1.1 | Reduction |
 |---|---:|---:|---:|
-| Time to first API response | 617.4 ms | 28.0 ms | 95% |
-| Idle memory | 100.75 MiB | 7.64 MiB | ~92% |
-| CPU time for 200 API requests | 160.3 ms | 48.6 ms | 70% |
+| Time to first API response | 2628.6 ms | 17.0 ms | 99.4% |
+| Idle memory | 116.48 MiB | 7.68 MiB | 93.4% |
+| Idle CPU | 2.4087% | 0.0014% | — |
+| CPU during 200 API requests | 7.52% | 1.32% | 82.5% |
 
-[Medians from six paired runs](docs/engine-benchmarks.csv) on an Apple M5 Pro. Docker was running with the image cached. Startup includes container creation. Memory compares the native process footprint with the container working set, including its proxy. Measurements exclude the Mac apps, player and Docker VM overhead. Playback and time to first frame were outside this test.
+[Medians from four paired runs](docs/engine-benchmarks.csv) on an Apple M5 Pro. Startup includes container creation with Docker running and the image cached. CPU is a percentage of one core over five idle seconds or 200 local version requests in three seconds. Near-zero idle readings are sensitive to background activity.
+
+Memory compares macOS process footprint with Docker container working set. The figures exclude the menu bar apps, video player and Docker VM overhead. No streams were opened, so these results cover engine readiness and API load only.
 
 ## Development
 
