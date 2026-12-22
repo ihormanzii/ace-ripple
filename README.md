@@ -1,8 +1,9 @@
 # Ace Ripple
 
-A menu bar app for Apple Silicon Macs running macOS 15 or later. Open `acestream://` links in your preferred Mac player. It must support HTTP MPEG-TS streams.
+![Ace Ripple showing stream statistics alongside a football match in VLC](docs/ace-ripple-live.png)
+*Illustrative mockup with sample stream statistics. [View the actual menu](docs/ace-ripple.png).*
 
-<img src="docs/ace-ripple.png" width="330" alt="Ace Ripple menu with VLC selected and the Play from Clipboard button">
+A menu bar app for Apple Silicon Macs running macOS 15 or later. Open `acestream://` links in your preferred Mac player. It must support HTTP MPEG-TS streams.
 
 **Under the hood** — [Outpace 1.5.1](https://github.com/outpace-stream/outpace-engine/tree/78caa9eebd847ffad4abe3d7522972e26dc91a3a) is the bundled native Rust engine for public, unencrypted Ace Stream broadcasts. A Swift relay reconnects interrupted streams. No separate engine installation is needed.
 
