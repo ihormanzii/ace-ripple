@@ -27,16 +27,23 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let link = urls.last { Playback.shared.play(link.absoluteString) }
+        if let link = urls.last { Playback.shared.play(Channel(link.absoluteString)) }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { Playback.shared.stop() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let shutdown = Playback.shared.stop() else { return .terminateNow }
+        Task {
+            await shutdown.value
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
 }
 
 private struct RipplePanel: View {
     private let player = Playback.shared
     @State private var link = ""
-    @AppStorage("statistics") private var statistics = true
+    @AppStorage(Preferences.statisticsKey) private var statistics = Preferences.defaultStatistics
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -83,7 +90,7 @@ private struct RipplePanel: View {
             HStack {
                 Menu("Recent") {
                     ForEach(player.recent, id: \.self) { id in
-                        Button(String(id.prefix(16)) + "…") { player.play(id) }
+                        Button(String(id.prefix(16)) + "…") { player.play(Channel(id)) }
                     }
                     Divider()
                     Button("Clear History") { player.clearHistory() }
@@ -96,8 +103,9 @@ private struct RipplePanel: View {
     }
 
     private func submit(_ text: String) {
-        if Channel(text) != nil { link = "" }
-        player.play(text)
+        let channel = Channel(text)
+        if channel != nil { link = "" }
+        player.play(channel)
     }
 }
 
@@ -136,9 +144,9 @@ private struct Metrics: View {
 }
 
 private struct PreferencesView: View {
-    @AppStorage("buffer") private var buffer = 6
-    @AppStorage("idle") private var idle = 90
-    @AppStorage("statistics") private var stats = true
+    @AppStorage(Preferences.bufferKey) private var buffer = Preferences.defaultBuffer
+    @AppStorage(Preferences.idleKey) private var idle = Preferences.defaultIdle
+    @AppStorage(Preferences.statisticsKey) private var stats = Preferences.defaultStatistics
     @State private var error: String?
 
     var body: some View {
@@ -147,7 +155,7 @@ private struct PreferencesView: View {
                 Text(Player.shared.name ?? "None").lineLimit(1).truncationMode(.middle)
                 Button("Choose…") { Player.shared.choose() }
             }
-            Stepper("Startup buffer · \(buffer) s", value: $buffer, in: 2...30)
+            Stepper("Startup buffer · \(buffer) s", value: $buffer, in: Preferences.bufferRange)
             Picker("Stop after last viewer", selection: $idle) {
                 Text("30 seconds").tag(30)
                 Text("90 seconds").tag(90)
@@ -164,7 +172,7 @@ private struct PreferencesView: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
-            Text("P2P playback shares your IP with peers. Ports 6878 and 6888 are open without authentication while streaming. Use a trusted network.")
+            Text(verbatim: "P2P playback shares your IP with peers. Ports \(Channel.enginePort) and \(Channel.relayPort) are open without authentication while streaming. Use a trusted network.")
                 .font(.caption).foregroundStyle(.secondary)
         }.formStyle(.grouped).frame(width: 420, height: 355)
     }

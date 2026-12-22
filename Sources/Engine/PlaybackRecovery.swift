@@ -25,12 +25,12 @@ struct RecoveryState {
         if connected { recoveryStart = now }
     }
 
-    mutating func probe(status: Int?, now: Duration, idleSeconds: Int) -> Action {
+    mutating func probe(hasViewers: Bool, now: Duration, idleSeconds: Int) -> Action {
         if sleeping || !online { return .wait }
         if let start = recoveryStart {
             // Give the existing connection time to recover before reopening the player.
             guard now - start >= .seconds(4) else { return .wait }
-            if status != 200 {
+            if !hasViewers {
                 guard now - start >= .seconds(10) else { return .wait }
                 recoveryStart = nil
                 connected = false
@@ -38,9 +38,8 @@ struct RecoveryState {
             }
             recoveryStart = nil
         }
-        if status == 200 { connected = true }
-        if status == 204 { connected = false }
-        guard idleSeconds > 0, status == 204 else {
+        connected = hasViewers
+        guard idleSeconds > 0, !hasViewers else {
             idleSince = nil
             return .wait
         }
@@ -60,7 +59,7 @@ final class PlaybackRecovery {
     private var observers: [NSObjectProtocol] = []
     private var initialPath = true
 
-    func startMonitoring(onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
+    func startMonitoring(engine: Outpace, onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
         let center = NSWorkspace.shared.notificationCenter
         // Both callbacks are explicitly delivered on the main queue.
         observers = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification].map { name in
@@ -82,9 +81,9 @@ final class PlaybackRecovery {
         path.start(queue: .main)
         polling = Task { [weak self] in
             while !Task.isCancelled {
-                let status = await Outpace.relayStatus()
+                let hasViewers = await engine.hasViewers()
                 guard let self, !Task.isCancelled else { return }
-                let action = state.probe(status: status, now: now, idleSeconds: Preferences.idleSeconds)
+                let action = state.probe(hasViewers: hasViewers, now: now, idleSeconds: Preferences.idleSeconds)
                 if action != .wait {
                     onAction(action)
                     return

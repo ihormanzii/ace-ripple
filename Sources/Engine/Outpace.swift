@@ -5,6 +5,8 @@ final class Outpace {
     private var process: Process?
     private var relay: LiveRelay?
     private var buffer: Int?
+    private var shutdown: Task<Void, Never>?
+    private static let ports = "\(Channel.enginePort) and \(Channel.relayPort)"
 
     var memoryBytes: Int64? {
         guard let process, process.isRunning else { return nil }
@@ -17,12 +19,12 @@ final class Outpace {
     func start() async throws {
         let seconds = Preferences.buffer
         if let process, process.isRunning, relay?.isReady == true, buffer == seconds, await healthy() { return }
-        stop()
+        await stop()?.value
         guard let executable = Bundle.main.url(forAuxiliaryExecutable: "outpace") else {
             throw AppError("The bundled Outpace executable is missing.")
         }
-        let busy = await Self.relayStatus()
-        guard busy == nil, !(await healthy()) else { throw AppError("Ports 6878 and 6888 must be free. Quit the previous engine first.") }
+        let busy = await Self.request(Channel.relay.appending(path: "clients"))
+        guard busy == nil, !(await healthy()) else { throw AppError("Ports \(Self.ports) must be free. Quit the previous engine first.") }
         let directory = URL.applicationSupportDirectory.appending(path: "Ace Ripple", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let child = Process()
@@ -31,7 +33,7 @@ final class Outpace {
         child.currentDirectoryURL = directory
         child.environment = [
             "HOME": directory.path(), "PATH": "/usr/bin:/bin",
-            "OUTPACE_BIND": "0.0.0.0:6878", "OUTPACE_RTMP_BIND": "127.0.0.1:0",
+            "OUTPACE_BIND": "0.0.0.0:\(Channel.enginePort)", "OUTPACE_RTMP_BIND": "127.0.0.1:0",
             "OUTPACE_DATA_DIR": directory.appending(path: "Engine").path(),
             "OUTPACE_CACHE_DIR": directory.appending(path: "Cache").path(),
             "OUTPACE_ENABLE_INBOUND": "false", "OUTPACE_ENABLE_SEEDING": "false",
@@ -55,14 +57,11 @@ final class Outpace {
             try await Task.sleep(for: .milliseconds(35))
         }
         stop()
-        throw AppError("Outpace failed to start. Check that ports 6878 and 6888 are available.")
+        throw AppError("Outpace failed to start. Check that ports \(Self.ports) are available.")
     }
 
-    static func relayStatus() async -> Int? {
-        let url = Channel.relay.appending(path: "clients")
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-        let result = try? await URLSession.shared.data(for: request)
-        return (result?.1 as? HTTPURLResponse)?.statusCode
+    func hasViewers() async -> Bool {
+        await relay?.hasViewers() ?? false
     }
 
     private func healthy() async -> Bool {
@@ -73,23 +72,45 @@ final class Outpace {
         let url = Channel.engine.appending(path: "server/api")
             .appending(queryItems: [URLQueryItem(name: "method", value: "get_version")])
         let version: Version? = await Self.read(url)
-        return version?.result.version == "1.5.1"
+        guard let expected = Bundle.main.object(forInfoDictionaryKey: "OutpaceVersion") as? String else { return false }
+        return version?.result.version == expected
+    }
+
+    private static func request(_ url: URL) async -> (Data, URLResponse)? {
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
+        return try? await URLSession.shared.data(for: request)
     }
 
     static func read<T: Decodable>(_ url: URL) async -> T? {
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = await request(url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    func stop() {
+    @discardableResult
+    func stop() -> Task<Void, Never>? {
         relay?.stop()
         relay = nil
-        if let process, process.isRunning {
-            process.interrupt()
-            process.waitUntilExit()
-        }
+        guard let child = process else { return shutdown }
         process = nil
+        shutdown = Task { await Self.stopChild(child) }
+        return shutdown
+    }
+
+    static func stopChild(_ child: Process) async {
+        guard child.isRunning else { return }
+        child.interrupt()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while child.isRunning && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        if child.isRunning {
+            kill(child.processIdentifier, SIGKILL)
+            // Give Foundation time to observe the exit before a restart reuses the ports.
+            for _ in 0..<20 {
+                guard child.isRunning else { return }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
     }
 }

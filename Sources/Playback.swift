@@ -16,16 +16,17 @@ final class Playback {
         UserDefaults.standard.removeObject(forKey: "recent")
     }
 
-    func stop() {
+    @discardableResult
+    func stop() -> Task<Void, Never>? {
         monitor?.cancel()
         monitor = nil
         current = nil
         pending = nil
-        engine.stop()
+        return engine.stop()
     }
 
-    func play(_ input: String) {
-        guard let channel = Channel(input) else {
+    func play(_ channel: Channel?) {
+        guard let channel else {
             alert("Invalid link", "Enter an acestream:// link or a 40-character hexadecimal content ID.")
             return
         }
@@ -58,10 +59,10 @@ final class Playback {
     private func watch(_ channel: Channel, player: URL) {
         let recovery = PlaybackRecovery()
         monitor = recovery
-        recovery.startMonitoring { [weak self] action in
+        recovery.startMonitoring(engine: engine) { [weak self] action in
             if action == .reopen && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == player }) {
-                self?.play(channel.id)
-            } else if action != .wait {
+                self?.play(channel)
+            } else {
                 self?.stop()
             }
         }

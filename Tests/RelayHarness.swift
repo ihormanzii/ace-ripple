@@ -8,6 +8,12 @@ struct RelayHarness {
         let relay = try LiveRelay(port: port, loopback: true) { id in
             URL(string: target.replacingOccurrences(of: "{id}", with: id))!
         }
-        withExtendedLifetime(relay) { dispatchMain() }
+        Task.detached {
+            while readLine() != nil {
+                let status = await relay.hasViewers() ? "active" : "idle"
+                FileHandle.standardOutput.write(Data((status + "\n").utf8))
+            }
+        }
+        dispatchMain()
     }
 }

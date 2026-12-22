@@ -1,6 +1,7 @@
 """Local HTTP regression tests for the Swift relay. No public peers or VLC required."""
 import http.client
 import http.server
+import select
 import socket
 import subprocess
 import threading
@@ -9,6 +10,9 @@ from collections import Counter
 
 host = "127.0.0.1"
 a, b, retry, fail = [ch * 40 for ch in "abcd"]
+shared = "e" * 40
+release = [threading.Event(), threading.Event()]
+chunk = b"x" * 65536
 calls = Counter()
 packet = b"G" * 188
 
@@ -20,6 +24,17 @@ class Source(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         key = self.path[1:]
         calls[key] += 1
+        if key == shared:
+            done = release[calls[key] - 1]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(chunk) + 1))
+            self.end_headers()
+            self.wfile.write(chunk)
+            self.wfile.flush()
+            assert done.wait(15), "test client did not release stream"
+            self.wfile.write(b"y")
+            return
         if key == fail or (key == retry and calls[key] == 2):
             self.send_error(503)
             return
@@ -62,7 +77,14 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         sock.bind((host, 0))
         port = sock.getsockname()[1]
     source = f"http://{host}:{server.server_port}/{{id}}"
-    relay = subprocess.Popen(["builds/relay-test", str(port), source])
+    relay = subprocess.Popen(["builds/relay-test", str(port), source], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def viewer_state():
+        relay.stdin.write(b"status\n")
+        relay.stdin.flush()
+        assert select.select([relay.stdout], [], [], 3)[0], "relay queue did not respond"
+        return relay.stdout.readline().strip()
+
     try:
         for _ in range(100):
             try:
@@ -72,7 +94,9 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
                 time.sleep(.05)
         else:
             raise RuntimeError("relay unavailable")
+        assert viewer_state() == b"idle"
         assert request("/live").status == 404
+        assert request(channel("acestream://" + a)).status == 404
         assert request(channel("bad")).status == 404
         assert request(channel(a)).read() == a.encode() and calls[a] == 1
         assert request(channel(b), "HEAD").read() == b""
@@ -82,14 +106,31 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert partial.read() == b"bbb" and calls[b] == 2
         assert request("/live").read() == b.encode()
         print("PASS current channel, HEAD, validation, finite source, range")
+        mac = request(channel(shared))
+        tv = request("/live")
+        assert mac.read(len(chunk)) == tv.read(len(chunk)) == chunk
+        assert viewer_state() == b"active"
+        release[0].set()
+        assert mac.read() == b"y"
+        assert viewer_state() == b"active"
+        release[1].set()
+        assert tv.read() == b"y"
+        for _ in range(50):
+            if viewer_state() == b"idle":
+                break
+            time.sleep(.02)
+        assert viewer_state() == b"idle"
+        print("PASS TV stays active after Mac disconnects, idle after both leave")
         failed = request(channel(fail))
         assert failed.status == 503 and calls[fail] == 7
         print("PASS six retries then 503")
         video = request(channel(retry))
         assert video.read(188) == packet
+        assert viewer_state() == b"active"
         assert request("/clients").status == 200
         assert video.read() == packet and calls[retry] == 3
         assert request("/clients").status == 204
+        assert viewer_state() == b"idle"
         print("PASS stalled source, incomplete TS packet, retry, client count")
     finally:
         relay.terminate()

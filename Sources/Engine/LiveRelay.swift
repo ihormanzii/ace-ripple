@@ -13,7 +13,7 @@ final class LiveRelay: @unchecked Sendable {
     private let source: @Sendable (String) -> URL
     var isReady: Bool { ready.withLock { $0 } }
 
-    init(port: UInt16 = 6888, loopback: Bool = false, source: @escaping @Sendable (String) -> URL) throws {
+    init(port: UInt16 = Channel.relayPort, loopback: Bool = false, source: @escaping @Sendable (String) -> URL) throws {
         self.source = source
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
@@ -29,6 +29,14 @@ final class LiveRelay: @unchecked Sendable {
             viewer.start()
         }
         listener.start(queue: queue)
+    }
+
+    private var streaming: Bool { viewers.values.contains { $0.streaming } }
+
+    func hasViewers() async -> Bool {
+        await withCheckedContinuation { result in
+            queue.async { result.resume(returning: self.streaming) }
+        }
     }
 
     func stop() {
@@ -48,11 +56,11 @@ final class LiveRelay: @unchecked Sendable {
             return
         }
         if url.path == "/clients", tokens[0] == "GET" {
-            viewer.finish(viewers.values.contains { $0.streaming } ? "200 OK" : "204 No Content")
+            viewer.finish(streaming ? "200 OK" : "204 No Content")
             return
         }
         let id = url.query == nil ? channel : url.queryItems?.first { $0.name == "id" }?.value
-        guard url.path == "/live", let id, id.wholeMatch(of: /[a-fA-F0-9]{40}/) != nil else {
+        guard url.path == "/live", let id, Channel.validID(id) else {
             viewer.finish("404 Not Found")
             return
         }
@@ -87,7 +95,7 @@ final class LiveRelay: @unchecked Sendable {
         private var connected = ContinuousClock.now
         private var closed = false
         private let timeout: DispatchSourceTimer
-        var streaming: Bool { request != nil && !closed }
+        var streaming: Bool { request?.httpMethod == "GET" && !closed }
 
         init(_ client: NWConnection, queue: DispatchQueue, relay: LiveRelay) {
             self.client = client
@@ -121,7 +129,7 @@ final class LiveRelay: @unchecked Sendable {
                     timeout.schedule(deadline: .distantFuture)
                     let text = String(decoding: header[..<boundary.lowerBound], as: UTF8.self)
                     relay?.route(self, request: text)
-                    if streaming { receive() } // Detect a player disconnect even during backoff.
+                    if request != nil && !closed { receive() } // Detect a player disconnect even during backoff.
                 } else { receive() }
             }
         }
