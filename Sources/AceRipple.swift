@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct AceRipple: App {
-    @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         MenuBarExtra {
@@ -17,7 +17,7 @@ struct AceRipple: App {
 }
 
 @MainActor
-final class Delegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private let termination = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -41,9 +41,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
 }
 
 private struct RipplePanel: View {
-    private let player = Playback.shared
+    private let playback = Playback.shared
     @State private var link = ""
-    @AppStorage(Preferences.statisticsKey) private var statistics = Preferences.defaultStatistics
+    @AppStorage(Preferences.statisticsKey) private var showsStatistics = Preferences.defaultStatistics
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
@@ -59,7 +59,10 @@ private struct RipplePanel: View {
                         .buttonStyle(.link).font(.caption)
                 }
                 Spacer()
-                Button { NSApp.activate(); openSettings() } label: {
+                Button {
+                    NSApp.activate()
+                    openSettings()
+                } label: {
                     Image(systemName: "gearshape")
                 }.buttonStyle(.plain).help("Settings")
             }
@@ -67,34 +70,38 @@ private struct RipplePanel: View {
                 TextField("Ace Stream link or content ID", text: $link)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { if !link.isEmpty { submit(link) } }
-                Button { submit(link) } label: { Image(systemName: "play.fill") }
-                    .buttonStyle(.borderedProminent).disabled(link.isEmpty || player.starting)
+                Button {
+                    submit(link)
+                } label: {
+                    Image(systemName: "play.fill")
+                }
+                .buttonStyle(.borderedProminent).disabled(link.isEmpty || playback.isStarting)
             }
             Button {
                 submit(NSPasteboard.general.string(forType: .string) ?? "")
             } label: {
                 Label("Play from Clipboard", systemImage: "doc.on.clipboard")
-            }.disabled(player.starting)
-            if player.starting {
+            }.disabled(playback.isStarting)
+            if playback.isStarting {
                 ProgressView("Starting Outpace…").controlSize(.small)
-            } else if let channel = player.current {
+            } else if let channel = playback.currentChannel {
                 Divider()
                 HStack {
                     Text(channel.id.prefix(12) + "…").monospaced()
                     Spacer()
-                    Button("Stop") { player.stop() }
+                    Button("Stop") { playback.stop() }
                 }
-                if statistics { Metrics(channel: channel).id(channel.id) }
+                if showsStatistics { StreamStatisticsView(channel: channel).id(channel.id) }
             }
             Divider()
             HStack {
                 Menu("Recent") {
-                    ForEach(player.recent, id: \.self) { id in
-                        Button(String(id.prefix(16)) + "…") { player.play(Channel(id)) }
+                    ForEach(playback.recentIDs, id: \.self) { id in
+                        Button(String(id.prefix(16)) + "…") { playback.play(Channel(id)) }
                     }
                     Divider()
-                    Button("Clear History") { player.clearHistory() }
-                }.fixedSize().disabled(player.recent.isEmpty)
+                    Button("Clear History") { playback.clearHistory() }
+                }.fixedSize().disabled(playback.recentIDs.isEmpty)
                 Spacer()
                 Button("Quit Ace Ripple") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }
@@ -105,19 +112,14 @@ private struct RipplePanel: View {
     private func submit(_ text: String) {
         let channel = Channel(text)
         if channel != nil { link = "" }
-        player.play(channel)
+        playback.play(channel)
     }
 }
 
-private struct Metrics: View {
-    struct Sample: Decodable {
-        let bitrate: Double?
-        let peers: Int?
-        let buffer_ms: Double?
-    }
+private struct StreamStatisticsView: View {
     let channel: Channel
-    @State private var sample: Sample?
-    @State private var memory: Int64?
+    @State private var sample: Outpace.StreamStatistics?
+    @State private var memoryBytes: Int64?
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -129,14 +131,14 @@ private struct Metrics: View {
             }
             GridRow {
                 Text("Buffer")
-                Text(sample?.buffer_ms.map { String(format: "%.1f s", $0 / 1000) } ?? "—")
+                Text(sample?.bufferMilliseconds.map { String(format: "%.1f s", $0 / 1000) } ?? "—")
                 Text("Outpace")
-                Text(memory.map { "\($0 / 1_048_576) MiB" } ?? "—")
+                Text(memoryBytes.map { "\($0 / 1_048_576) MiB" } ?? "—")
             }
         }.font(.caption).monospacedDigit().task {
             while !Task.isCancelled {
-                sample = await Outpace.read(channel.status)
-                memory = Playback.shared.engine.memoryBytes
+                sample = await Outpace.statistics(for: channel)
+                memoryBytes = Playback.shared.engine.memoryBytes
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
         }
@@ -144,9 +146,9 @@ private struct Metrics: View {
 }
 
 private struct PreferencesView: View {
-    @AppStorage(Preferences.bufferKey) private var buffer = Preferences.defaultBuffer
-    @AppStorage(Preferences.idleKey) private var idle = Preferences.defaultIdle
-    @AppStorage(Preferences.statisticsKey) private var stats = Preferences.defaultStatistics
+    @AppStorage(Preferences.bufferKey) private var bufferSeconds = Preferences.defaultBuffer
+    @AppStorage(Preferences.idleKey) private var idleSeconds = Preferences.defaultIdle
+    @AppStorage(Preferences.statisticsKey) private var showsStatistics = Preferences.defaultStatistics
     @State private var error: String?
 
     var body: some View {
@@ -155,25 +157,29 @@ private struct PreferencesView: View {
                 Text(Player.shared.name ?? "None").lineLimit(1).truncationMode(.middle)
                 Button("Choose…") { Player.shared.choose() }
             }
-            Stepper("Startup buffer · \(buffer) s", value: $buffer, in: Preferences.bufferRange)
-            Picker("Stop after last viewer", selection: $idle) {
+            Stepper("Startup buffer · \(bufferSeconds) s", value: $bufferSeconds, in: Preferences.bufferRange)
+            Picker("Stop after last viewer", selection: $idleSeconds) {
                 Text("30 seconds").tag(30)
                 Text("90 seconds").tag(90)
                 Text("5 minutes").tag(300)
                 Text("Never").tag(0)
             }
-            Toggle("Show stream statistics", isOn: $stats)
+            Toggle("Show stream statistics", isOn: $showsStatistics)
             Button("Make Default for acestream://") {
                 Task {
                     do {
-                        try await NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpenURLsWithScheme: "acestream")
+                        try await NSWorkspace.shared.setDefaultApplication(
+                            at: Bundle.main.bundleURL, toOpenURLsWithScheme: "acestream")
                         self.error = nil
                     } catch { self.error = error.localizedDescription }
                 }
             }
             if let error { Text(error).foregroundStyle(.red) }
-            Text(verbatim: "P2P playback shares your IP with peers. Ports \(Channel.enginePort) and \(Channel.relayPort) are open without authentication while streaming. Use a trusted network.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(
+                verbatim:
+                    "Peers can see your IP. Anyone on your network can access the stream on port \(Channel.relayPort) without a password. Use a trusted network."
+            )
+            .font(.caption).foregroundStyle(.secondary)
         }.formStyle(.grouped).frame(width: 420, height: 355)
     }
 }

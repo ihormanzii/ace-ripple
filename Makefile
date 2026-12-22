@@ -1,7 +1,7 @@
 APP := builds/Derived/Build/Products/Release/Ace Ripple.app
 OUTPACE_SRC ?= builds/outpace-engine
 SWIFTC := swiftc -swift-version 6 -strict-concurrency=complete -warnings-as-errors
-.PHONY: app test dmg
+.PHONY: app test dmg lint format
 
 app:
 	sh Scripts/build-engine.sh "$(OUTPACE_SRC)"
@@ -18,9 +18,15 @@ app:
 	codesign --force --sign - --timestamp=none "$(APP)"
 	codesign --verify --strict --deep "$(APP)"
 
+format:
+	swift format --in-place --recursive Sources Scripts Tests
+
+lint:
+	swift format lint --strict --recursive Sources Scripts Tests
+
 test:
 	mkdir -p builds
-	$(SWIFTC) Tests/Check.swift Sources/Player.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
+	$(SWIFTC) Tests/Check.swift Sources/Player.swift Sources/Preferences.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
 	builds/check
 	$(SWIFTC) Tests/RelayHarness.swift Sources/Channel.swift Sources/Engine/LiveRelay.swift -o builds/relay-test
 	python3 Tests/test-relay.py

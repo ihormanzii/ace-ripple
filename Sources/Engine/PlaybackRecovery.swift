@@ -1,44 +1,44 @@
-import Network
 import AppKit
+import Network
 
 // One instance per live playback. A new link or a player exit cancels the old session.
 struct RecoveryState {
     enum Action { case wait, reopen, stop }
-    private var connected = false
+    private var wasConnected = false
     private var idleSince: Duration?
     private var recoveryStart: Duration?
-    private var sleeping = false
-    private var online = true
+    private var isSleeping = false
+    private var isOnline = true
 
-    mutating func pathChanged(online: Bool, now: Duration) {
-        self.online = online
+    mutating func pathChanged(isOnline: Bool, now: Duration) {
+        self.isOnline = isOnline
         resetAfterChange(now)
     }
 
-    mutating func sleepChanged(sleeping: Bool, now: Duration) {
-        self.sleeping = sleeping
+    mutating func sleepChanged(isSleeping: Bool, now: Duration) {
+        self.isSleeping = isSleeping
         resetAfterChange(now)
     }
 
     private mutating func resetAfterChange(_ now: Duration) {
         idleSince = nil
-        if connected { recoveryStart = now }
+        if wasConnected { recoveryStart = now }
     }
 
     mutating func probe(hasViewers: Bool, now: Duration, idleSeconds: Int) -> Action {
-        if sleeping || !online { return .wait }
+        if isSleeping || !isOnline { return .wait }
         if let start = recoveryStart {
             // Give the existing connection time to recover before reopening the player.
             guard now - start >= .seconds(4) else { return .wait }
             if !hasViewers {
                 guard now - start >= .seconds(10) else { return .wait }
                 recoveryStart = nil
-                connected = false
+                wasConnected = false
                 return .reopen
             }
             recoveryStart = nil
         }
-        connected = hasViewers
+        wasConnected = hasViewers
         guard idleSeconds > 0, !hasViewers else {
             idleSince = nil
             return .wait
@@ -55,9 +55,9 @@ final class PlaybackRecovery {
     private let start = ContinuousClock.now
     private var now: Duration { start.duration(to: .now) }
     private var state = RecoveryState()
-    private var polling: Task<Void, Never>?
+    private var pollingTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
-    private var initialPath = true
+    private var isInitialPath = true
 
     func startMonitoring(engine: Outpace, onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
         let center = NSWorkspace.shared.notificationCenter
@@ -66,20 +66,20 @@ final class PlaybackRecovery {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.state.sleepChanged(sleeping: name == NSWorkspace.willSleepNotification, now: self.now)
+                    self.state.sleepChanged(isSleeping: name == NSWorkspace.willSleepNotification, now: self.now)
                 }
             }
         }
         path.pathUpdateHandler = { [weak self] path in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let online = path.status == .satisfied
-                defer { self.initialPath = false }
-                if !self.initialPath || !online { self.state.pathChanged(online: online, now: self.now) }
+                let isOnline = path.status == .satisfied
+                defer { self.isInitialPath = false }
+                if !self.isInitialPath || !isOnline { self.state.pathChanged(isOnline: isOnline, now: self.now) }
             }
         }
         path.start(queue: .main)
-        polling = Task { [weak self] in
+        pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 let hasViewers = await engine.hasViewers()
                 guard let self, !Task.isCancelled else { return }
@@ -94,7 +94,7 @@ final class PlaybackRecovery {
     }
 
     func cancel() {
-        polling?.cancel()
+        pollingTask?.cancel()
         path.cancel()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()

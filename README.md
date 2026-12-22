@@ -24,7 +24,7 @@ To open links directly, select **Settings → Make Default for acestream://**.
 The built-in [Outpace](https://github.com/outpace-stream/outpace-engine/tree/78caa9eebd847ffad4abe3d7522972e26dc91a3a) engine plays public, unencrypted streams. A Swift relay reconnects after interruptions.
 
 > [!IMPORTANT]
-> Use a trusted network. Peers can see your IP, and ports 6878 and 6888 allow access without authentication during playback.
+> Use a trusted network. Peers can see your IP. The TV relay on port 6888 allows access without authentication. Starting with 1.1.3, the engine API on port 6878 is local to your Mac.
 
 <details>
 <summary>macOS blocked the app?</summary>

@@ -1,18 +1,18 @@
 import AppKit
 import Observation
 
-@Observable @MainActor
+@MainActor @Observable
 final class Playback {
     static let shared = Playback()
     let engine = Outpace()
     private var monitor: PlaybackRecovery?
-    private var pending: (channel: Channel, player: URL)?
-    private(set) var starting = false
-    private(set) var current: Channel?
-    private(set) var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
+    private var pending: (channel: Channel, playerURL: URL)?
+    private(set) var isStarting = false
+    private(set) var currentChannel: Channel?
+    private(set) var recentIDs = UserDefaults.standard.stringArray(forKey: "recent") ?? []
 
     func clearHistory() {
-        recent.removeAll()
+        recentIDs.removeAll()
         UserDefaults.standard.removeObject(forKey: "recent")
     }
 
@@ -20,47 +20,53 @@ final class Playback {
     func stop() -> Task<Void, Never>? {
         monitor?.cancel()
         monitor = nil
-        current = nil
+        currentChannel = nil
         pending = nil
         return engine.stop()
     }
 
     func play(_ channel: Channel?) {
         guard let channel else {
-            alert("Invalid link", "Enter an acestream:// link or a 40-character hexadecimal content ID.")
+            showAlert("Invalid link", "Enter an acestream:// link or a 40-character hexadecimal content ID.")
             return
         }
-        guard let player = Player.shared.url ?? Player.shared.choose() else { return }
-        pending = (channel, player)
-        guard !starting else { return }
-        starting = true
+        guard let playerURL = Player.shared.url ?? Player.shared.choose() else { return }
+        pending = (channel, playerURL)
+        guard !isStarting else { return }
+        isStarting = true
         Task {
-            defer { starting = false }
+            defer { isStarting = false }
             while pending != nil {
                 monitor?.cancel()
                 do {
                     try await engine.start()
-                    guard let (next, player) = pending else { stop(); return }
+                    guard let (next, playerURL) = pending else {
+                        stop()
+                        return
+                    }
                     pending = nil
-                    _ = try await NSWorkspace.shared.open([next.playback], withApplicationAt: player,
-                                                           configuration: NSWorkspace.OpenConfiguration())
-                    current = next
-                    recent = [next.id] + recent.filter { $0 != next.id }.prefix(9)
-                    UserDefaults.standard.set(recent, forKey: "recent")
-                    watch(next, player: player)
+                    _ = try await NSWorkspace.shared.open(
+                        [next.playbackURL], withApplicationAt: playerURL,
+                        configuration: NSWorkspace.OpenConfiguration())
+                    currentChannel = next
+                    recentIDs = [next.id] + recentIDs.filter { $0 != next.id }.prefix(9)
+                    UserDefaults.standard.set(recentIDs, forKey: "recent")
+                    monitorPlayback(next, playerURL: playerURL)
                 } catch {
                     stop()
-                    alert("Could not play stream", error.localizedDescription)
+                    showAlert("Could not play stream", error.localizedDescription)
                 }
             }
         }
     }
 
-    private func watch(_ channel: Channel, player: URL) {
+    private func monitorPlayback(_ channel: Channel, playerURL: URL) {
         let recovery = PlaybackRecovery()
         monitor = recovery
         recovery.startMonitoring(engine: engine) { [weak self] action in
-            if action == .reopen && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == player }) {
+            if action == .reopen
+                && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
+            {
                 self?.play(channel)
             } else {
                 self?.stop()
@@ -68,7 +74,7 @@ final class Playback {
         }
     }
 
-    private func alert(_ title: String, _ message: String) {
+    private func showAlert(_ title: String, _ message: String) {
         let dialog = NSAlert()
         dialog.messageText = title
         dialog.informativeText = message

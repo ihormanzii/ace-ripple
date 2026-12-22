@@ -20,8 +20,9 @@ enum RippleMark {
         context.setLineWidth(small ? 57 : 34)
         context.setAlpha(small ? 1 : 0.64)
         for angle: CGFloat in [0, .pi] {
-            context.addArc(center: .zero, radius: 268, startAngle: angle - 0.68,
-                           endAngle: angle + 0.68, clockwise: false)
+            context.addArc(
+                center: .zero, radius: 268, startAngle: angle - 0.68,
+                endAngle: angle + 0.68, clockwise: false)
             context.strokePath()
         }
         context.translateBy(x: -9, y: 0)
