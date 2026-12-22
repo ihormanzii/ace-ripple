@@ -29,7 +29,7 @@ lint:
 test:
 	mkdir -p builds
 	swift test -Xswiftc -warnings-as-errors
-	$(SWIFTC) Tests/RelayHarness.swift Sources/Channel.swift Sources/Engine/LiveRelay.swift Sources/Engine/RelayRequest.swift -o builds/relay-test
+	$(SWIFTC) Tests/RelayHarness.swift Sources/Channel.swift Sources/Engine/LiveRelay.swift Sources/Engine/RelayViewer.swift Sources/Engine/RelayRequest.swift -o builds/relay-test
 	python3 Tests/test-relay.py
 
 dmg: app

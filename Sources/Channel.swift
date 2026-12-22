@@ -32,5 +32,9 @@ struct Channel {
         Self.relayURL.appending(path: "live").appending(queryItems: [URLQueryItem(name: "id", value: id)])
     }
 
-    var statusURL: URL { Self.engineURL.appending(path: "streams/ace/\(id)/status") }
+    static func streamURL(for id: String) -> URL {
+        engineURL.appending(path: "streams/ace").appending(component: id)
+    }
+
+    var statusURL: URL { Self.streamURL(for: id).appending(path: "status") }
 }

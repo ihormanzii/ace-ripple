@@ -13,9 +13,7 @@ final class PlaybackHistory {
     }
 
     func record(_ channel: Channel) {
-        recentIDs.removeAll { $0 == channel.id }
-        recentIDs.insert(channel.id, at: 0)
-        recentIDs = Array(recentIDs.prefix(Self.capacity))
+        recentIDs = [channel.id] + recentIDs.filter { $0 != channel.id }.prefix(Self.capacity - 1)
         defaults.set(recentIDs, forKey: Preferences.recentKey)
     }
 

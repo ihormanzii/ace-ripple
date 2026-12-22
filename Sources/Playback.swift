@@ -68,19 +68,7 @@ final class Playback {
             while !Task.isCancelled && pending != nil {
                 monitor?.cancel()
                 do {
-                    try await engine.start()
-                    guard !Task.isCancelled, let next = pending else { return }
-                    pending = nil
-                    do {
-                        try await openPlayer(next.channel.playbackURL, next.playerURL)
-                    } catch {
-                        if pending != nil { continue }
-                        throw error
-                    }
-                    guard !Task.isCancelled else { return }
-                    currentChannel = next.channel
-                    history.record(next.channel)
-                    monitorPlayback(next.channel, playerURL: next.playerURL)
+                    try await openPendingChannel()
                 } catch {
                     guard !Task.isCancelled else { return }
                     stop()
@@ -88,6 +76,22 @@ final class Playback {
                 }
             }
         }
+    }
+
+    private func openPendingChannel() async throws {
+        try await engine.start()
+        guard !Task.isCancelled, let next = pending else { return }
+        pending = nil
+        do {
+            try await openPlayer(next.channel.playbackURL, next.playerURL)
+        } catch {
+            if pending == nil { throw error }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        currentChannel = next.channel
+        history.record(next.channel)
+        monitorPlayback(next.channel, playerURL: next.playerURL)
     }
 
     private func monitorPlayback(_ channel: Channel, playerURL: URL) {

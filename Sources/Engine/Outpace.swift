@@ -43,6 +43,21 @@ final class Outpace {
         try await Self.checkPort(Channel.enginePort)
         try await Self.checkPort(Channel.relayPort)
         try Task.checkCancellation()
+        let child = try Self.makeProcess(executable: executable, bufferSeconds: seconds)
+        let listener = try LiveRelay(source: Channel.streamURL)
+        relay = listener
+        do {
+            try child.run()
+            process = child
+            bufferSeconds = seconds
+            try await waitForStartup(child, listener: listener, expected: expected)
+        } catch {
+            if relay === listener { await stop()?.value }
+            throw error
+        }
+    }
+
+    private static func makeProcess(executable: URL, bufferSeconds seconds: Int) throws -> Process {
         let directory = URL.applicationSupportDirectory.appending(path: "Ace Ripple", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let child = Process()
@@ -58,19 +73,7 @@ final class Outpace {
             "OUTPACE_ENABLE_PORT_MAPPING": "false", "OUTPACE_PREBUFFER_MS": String(seconds * 1000),
             "OUTPACE_PREBUFFER_TIMEOUT_MS": String(max(Self.minimumPrebufferTimeout, seconds) * 1000),
         ]
-        let listener = try LiveRelay { id in
-            Channel.engineURL.appending(path: "streams/ace").appending(component: id)
-        }
-        relay = listener
-        do {
-            try child.run()
-            process = child
-            bufferSeconds = seconds
-            try await waitForStartup(child, listener: listener, expected: expected)
-        } catch {
-            if relay === listener { await stop()?.value }
-            throw error
-        }
+        return child
     }
 
     private func waitForStartup(_ child: Process, listener: LiveRelay, expected: String) async throws {
@@ -135,17 +138,17 @@ final class Outpace {
     static func stopChild(_ child: Process) async {
         guard child.isRunning else { return }
         child.interrupt()
-        let deadline = ContinuousClock.now + shutdownTimeout
-        while child.isRunning && ContinuousClock.now < deadline {
-            try? await Task.sleep(for: exitPollInterval)
-        }
+        await waitForExit(child, timeout: shutdownTimeout)
         if child.isRunning {
             kill(child.processIdentifier, SIGKILL)
-            // Give Foundation time to observe the exit before a restart reuses the ports.
-            let exitDeadline = ContinuousClock.now + .milliseconds(500)
-            while child.isRunning && ContinuousClock.now < exitDeadline {
-                try? await Task.sleep(for: exitPollInterval)
-            }
+            await waitForExit(child, timeout: .milliseconds(500))
+        }
+    }
+
+    private static func waitForExit(_ child: Process, timeout: Duration) async {
+        let deadline = ContinuousClock.now + timeout
+        while child.isRunning && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: exitPollInterval)
         }
     }
 }

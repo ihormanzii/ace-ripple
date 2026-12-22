@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 final class Player {
     private let defaults: UserDefaults
     private var selection: String
-    private static let bundleIdentifiers = ["VLC": "org.videolan.vlc", "IINA": "com.colliderli.iina"]
+    private static let knownPlayers = [
+        (name: "VLC", id: "org.videolan.vlc"), (name: "IINA", id: "com.colliderli.iina"),
+    ]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -15,24 +17,17 @@ final class Player {
 
     var url: URL? {
         // Keep 1.0 preferences and auto-detect a player only before the first choice.
-        if selection.isEmpty {
-            for name in ["VLC", "IINA"] {
-                if let app = installedPlayerURL(named: name) { return app }
-            }
-            return nil
+        for player in Self.knownPlayers where selection.isEmpty || selection == player.name {
+            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.id)
+            if app != nil || !selection.isEmpty { return app }
         }
-        if Self.bundleIdentifiers[selection] != nil { return installedPlayerURL(named: selection) }
+        guard !selection.isEmpty else { return nil }
         let saved = URL(filePath: selection, directoryHint: .isDirectory)
         return Self.isValidPlayer(saved) ? saved : nil
     }
 
     var name: String? {
         url.map { $0.deletingPathExtension().lastPathComponent }
-    }
-
-    private func installedPlayerURL(named name: String) -> URL? {
-        guard let id = Self.bundleIdentifiers[name] else { return nil }
-        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
     }
 
     private static func isValidPlayer(_ url: URL) -> Bool {
