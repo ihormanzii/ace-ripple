@@ -7,6 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/ihormanzii/ace-ripple/releases/latest"><strong>Download DMG</strong></a> ·
+  <a href="#watch-on-tv">Watch on TV</a> ·
   <a href="docs/ace-ripple.png">Menu screenshot</a> ·
   <a href="#ace-ripple-vs-ace-link">Benchmarks</a>
 </p>
@@ -33,10 +34,38 @@ Ace Ripple is ad hoc signed and hasn't been notarized. See [Apple’s guide](htt
 
 </details>
 
-<details>
-<summary>Watch on a TV</summary>
+## Watch on TV
 
-Start playback on your Mac. On the same network, open `http://MAC-IP:6888/live` in your TV’s player, replacing `MAC-IP` with your Mac’s local IP address. To switch channels directly from the TV, open `http://MAC-IP:6888/live?id=CONTENT_ID` with a 40-character hex ID.
+Start playback on your Mac and keep it awake. In **Watch on TV**, choose the Mac IP on your TV’s network if several appear. Open a link in VLC or another network player on the TV.
+
+| TV link | What it opens |
+|---|---|
+| `http://MAC-IP:6888/live` | The last successfully selected stream. Reopen the link to pick up a change. |
+| `http://MAC-IP:6888/live?id=CONTENT_ID` | A specific channel. Replace `CONTENT_ID` with 40 hexadecimal characters. |
+
+Replace `MAC-IP` with your Mac’s local IPv4 address. You can close the Mac player once the TV connects. **Stop** ends playback for everyone.
+
+<details>
+<summary>Local endpoints for developers</summary>
+
+The relay accepts `GET` and `HEAD` on both links above. Only a successful `GET /live?id=…` selects a channel.
+
+Outpace listens on `http://127.0.0.1:6878` on the Mac. Ace Ripple uses these endpoints while the engine runs.
+
+| GET path | Result |
+|---|---|
+| `/server/api?method=get_version` | Engine version |
+| `/streams/ace/CONTENT_ID` | Media stream |
+| `/streams/ace/CONTENT_ID/status` | Stream statistics |
+
+</details>
+
+<details>
+<summary>When does Outpace stop?</summary>
+
+**Stop** and **Quit Ace Ripple** shut down Outpace. By default, Ace Ripple also stops it 90 seconds after the last viewer disconnects, including viewers on TV. You can change this delay in Settings.
+
+If Ace Ripple crashes or you force quit it, Outpace may keep running. Run `pgrep -x outpace` in Terminal to check. No output means no Outpace process is running.
 
 </details>
 

@@ -49,6 +49,7 @@ struct RipplePanel: View {
             } label: {
                 Label("Play from Clipboard", systemImage: "doc.on.clipboard")
             }.disabled(playback.isStarting)
+            TVLinksView(channel: playback.currentChannel)
             if playback.isStarting {
                 ProgressView("Starting Outpace…").controlSize(.small)
             } else if let channel = playback.currentChannel {

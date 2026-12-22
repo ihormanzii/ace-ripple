@@ -6,6 +6,7 @@ struct Channel {
     static let engineAddress = "127.0.0.1:\(enginePort)"
     static let engineURL = URL(string: "http://\(engineAddress)")!
     static let relayURL = URL(string: "http://127.0.0.1:\(relayPort)")!
+    static let livePath = "/live"
     let id: String
 
     init?(_ input: String) {
@@ -28,8 +29,13 @@ struct Channel {
         value.wholeMatch(of: /[a-fA-F0-9]{40}/) != nil
     }
 
+    static func tvLink(host: String, channel: Channel? = nil) -> String {
+        let base = "http://\(host):\(relayPort)\(livePath)"
+        return base + (channel.map { "?id=\($0.id)" } ?? "")
+    }
+
     var playbackURL: URL {
-        Self.relayURL.appending(path: "live").appending(queryItems: [URLQueryItem(name: "id", value: id)])
+        Self.relayURL.appending(path: Self.livePath).appending(queryItems: [URLQueryItem(name: "id", value: id)])
     }
 
     static func streamURL(for id: String) -> URL {

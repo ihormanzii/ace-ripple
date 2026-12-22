@@ -34,6 +34,14 @@ struct CoreTests {
         #expect(Player(defaults: defaults).url == nil)
     }
 
+    @Test func tvLinks() throws {
+        let host = "192.168.1.20"
+        let id = String(repeating: "a", count: 40)
+        let channel = try #require(Channel(id))
+        #expect(Channel.tvLink(host: host) == "http://192.168.1.20:6888/live")
+        #expect(Channel.tvLink(host: host, channel: channel) == "http://192.168.1.20:6888/live?id=\(id)")
+    }
+
     @Test func checkChannels() throws {
         #expect(Channel.engineAddress == "127.0.0.1:6878")
         let id = String(repeating: "a", count: 40)

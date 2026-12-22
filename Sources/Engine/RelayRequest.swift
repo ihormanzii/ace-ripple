@@ -22,7 +22,7 @@ struct RelayRequest {
         else { throw .malformed }
 
         let id = url.query == nil ? currentChannelID : url.queryItems?.first { $0.name == "id" }?.value
-        guard url.path == "/live", let id, Channel.isValidID(id) else { throw .notFound }
+        guard url.path == Channel.livePath, let id, Channel.isValidID(id) else { throw .notFound }
         method = String(tokens[0])
         selectsChannel = method == "GET" && url.query != nil
         channelID = id.lowercased()
