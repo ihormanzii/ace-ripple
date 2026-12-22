@@ -10,7 +10,10 @@ extension LiveRelay {
         private weak var relay: LiveRelay?
         private var header = Data()
         private var request: URLRequest?
-        private var channelID: String?
+        private var stream: RelayRequest?
+        private(set) var order = 0
+        var activeID: String? { hasSentHeader && isStreaming ? stream?.channelID : nil }
+        var isLocal: Bool { client.currentPath?.usesInterfaceType(.loopback) == true }
         private var session: URLSession?
         private var task: URLSessionDataTask?
         private var retries = 0
@@ -69,9 +72,10 @@ extension LiveRelay {
             }
         }
 
-        func play(_ upstream: URLRequest, channelID: String) {
-            self.channelID = channelID
-            request = upstream
+        func play(_ stream: RelayRequest, source: URL, order: Int) {
+            self.stream = stream
+            self.order = order
+            request = stream.upstreamRequest(to: source)
             let callbacks = OperationQueue()
             callbacks.maxConcurrentOperationCount = 1
             callbacks.underlyingQueue = queue
@@ -115,8 +119,8 @@ extension LiveRelay {
             packetSize = isLive && http.mimeType?.lowercased() == "video/mp2t" ? Limits.transportPacketBytes : 1
             connectedAt = .now
             if !hasSentHeader {
-                if request?.httpMethod == "GET", let channelID {
-                    relay?.didStart(channelID)
+                if let stream, stream.selectsChannel {
+                    relay?.didStart(stream.channelID, order: order)
                 }
                 var fields = ""
                 for key in ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"] {

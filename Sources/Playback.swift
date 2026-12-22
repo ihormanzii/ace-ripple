@@ -5,7 +5,7 @@ import Observation
 protocol PlaybackEngine: AnyObject {
     var memoryBytes: Int64? { get }
     func start() async throws
-    func hasViewers() async -> Bool
+    func snapshot(localID: String) async -> RelaySnapshot
     @discardableResult func stop() -> Task<Void, Never>?
 }
 
@@ -97,13 +97,18 @@ final class Playback {
     private func monitorPlayback(_ channel: Channel, playerURL: URL) {
         let recovery = PlaybackRecovery()
         monitor = recovery
-        recovery.startMonitoring(engine: engine) { [weak self] action in
-            if action == .reopen
+        recovery.startMonitoring(engine: engine, localID: channel.id) { [weak self] action, snapshot in
+            guard let self else { return }
+            if let id = snapshot.channelID, currentChannel?.id != id, let active = Channel(id) {
+                currentChannel = active
+            }
+            guard action != .wait else { return }
+            if action == .reopen && currentChannel?.id == channel.id
                 && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
             {
-                self?.enqueue(channel, playerURL: playerURL)
+                enqueue(channel, playerURL: playerURL)
             } else {
-                self?.stop()
+                stop()
             }
         }
     }

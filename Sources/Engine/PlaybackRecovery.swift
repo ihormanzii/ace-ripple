@@ -62,7 +62,10 @@ final class PlaybackRecovery {
     private var observers: [NSObjectProtocol] = []
     private var isInitialPath = true
 
-    func startMonitoring(engine: any PlaybackEngine, onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
+    func startMonitoring(
+        engine: any PlaybackEngine, localID: String,
+        onUpdate: @escaping @MainActor (RecoveryState.Action, RelaySnapshot) -> Void
+    ) {
         let center = NSWorkspace.shared.notificationCenter
         // Both callbacks are explicitly delivered on the main queue.
         observers = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification].map { name in
@@ -84,13 +87,12 @@ final class PlaybackRecovery {
         path.start(queue: .main)
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                let hasViewers = await engine.hasViewers()
+                let snapshot = await engine.snapshot(localID: localID)
                 guard let self, !Task.isCancelled else { return }
-                let action = state.probe(hasViewers: hasViewers, now: now, idleSeconds: Preferences.idleSeconds)
-                if action != .wait {
-                    onAction(action)
-                    return
-                }
+                let action = state.probe(
+                    hasViewers: snapshot.hasViewers, now: now, idleSeconds: Preferences.idleSeconds)
+                onUpdate(action, snapshot)
+                if action != .wait { return }
                 do { try await Task.sleep(for: Self.pollInterval) } catch { return }
             }
         }

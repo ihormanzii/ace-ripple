@@ -9,7 +9,8 @@ private final class TestEngine: PlaybackEngine {
     private(set) var stops = 0
     var onStart: () async throws -> Void = {}
     func start() async throws { try await onStart() }
-    func hasViewers() async -> Bool { true }
+    var viewers = RelaySnapshot(hasViewers: true)
+    func snapshot(localID: String) async -> RelaySnapshot { viewers }
     func stop() -> Task<Void, Never>? {
         stops += 1
         return nil
@@ -110,6 +111,19 @@ struct PlaybackTests {
         #expect(calls == 2)
         #expect(playback.currentChannel?.id == next.id)
         #expect(history.recentIDs == [next.id])
+    }
+
+    @Test func tvChannelUpdatesMenuWithoutLaunchingPlayerOrChangingHistory() async throws {
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tvID = String(repeating: "b", count: 40)
+        engine.viewers = RelaySnapshot(hasViewers: true, channelID: tvID)
+        var launches = 0
+        let playback = Playback(engine: engine, player: player, history: history) { _, _ in launches += 1 }
+        defer { playback.stop() }
+        playback.play(channel)
+        try await waitUntil { playback.currentChannel?.id == tvID }
+        #expect(launches == 1)
+        #expect(history.recentIDs == [channel.id])
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {

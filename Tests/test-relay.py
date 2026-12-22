@@ -10,7 +10,9 @@ from collections import Counter
 
 host = "127.0.0.1"
 a, b, retry, fail = [ch * 40 for ch in "abcd"]
-shared = "e" * 40
+shared, slow, local, remote = [ch * 40 for ch in "ef01"]
+started, resume = threading.Event(), threading.Event()
+finish = {key: threading.Event() for key in (local, remote)}
 release = [threading.Event(), threading.Event()]
 chunk = b"x" * 65536
 calls = Counter()
@@ -24,8 +26,11 @@ class Source(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         key = self.path[1:]
         calls[key] += 1
-        if key == shared:
-            done = release[calls[key] - 1]
+        if key == slow:
+            started.set()
+            assert resume.wait(10)
+        if key == shared or key in finish:
+            done = release[calls[key] - 1] if key == shared else finish[key]
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(chunk) + 1))
@@ -79,8 +84,8 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
     source = f"http://{host}:{server.server_port}"
     relay = subprocess.Popen(["builds/relay-test", str(port), source], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
-    def viewer_state():
-        relay.stdin.write(b"status\n")
+    def viewer_state(command="status"):
+        relay.stdin.write(command.encode() + b"\n")
         relay.stdin.flush()
         assert select.select([relay.stdout], [], [], 3)[0], "relay queue did not respond"
         return relay.stdout.readline().strip()
@@ -121,6 +126,30 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
             time.sleep(.02)
         assert viewer_state() == b"idle"
         print("PASS TV stays active after Mac disconnects, idle after both leave")
+        assert request(channel(a)).read() == a.encode()
+        older = http.client.HTTPConnection(host, port, timeout=10)
+        older.request("GET", channel(slow))
+        assert started.wait(5)
+        assert request(channel(b)).read() == b.encode()
+        resume.set()
+        assert older.getresponse().read() == slow.encode()
+        assert request("/live").read() == b.encode()
+        print("PASS delayed success cannot replace a newer channel")
+
+        mac = request(channel(local))
+        tv = request(channel(remote))
+        assert mac.read(len(chunk)) == tv.read(len(chunk)) == chunk
+        assert viewer_state(local) == local.encode()
+        finish[local].set()
+        assert mac.read() == b"y"
+        for _ in range(50):
+            if viewer_state(local) == remote.encode():
+                break
+            time.sleep(.02)
+        assert viewer_state(local) == remote.encode()
+        finish[remote].set()
+        assert tv.read() == b"y"
+        print("PASS independent channels, menu follows TV after Mac disconnects")
         assert request(channel(a)).read() == a.encode()
         failed = request(channel(fail))
         assert failed.status == 503 and calls[fail] == 7

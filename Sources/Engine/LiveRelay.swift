@@ -2,6 +2,11 @@ import Foundation
 import Network
 import Synchronization
 
+struct RelaySnapshot: Sendable {
+    var hasViewers = false
+    var channelID: String?
+}
+
 final class LiveRelay: Sendable {
     enum Limits {
         static let viewers = 128
@@ -19,6 +24,8 @@ final class LiveRelay: Sendable {
     private struct State {
         var viewers: [ObjectIdentifier: Viewer] = [:]
         var currentChannelID: String?
+        var nextOrder = 0
+        var selectedOrder = 0
         var stopped = false
     }
 
@@ -55,10 +62,17 @@ final class LiveRelay: Sendable {
         listener.start(queue: queue)
     }
 
-    func hasViewers() async -> Bool {
+    func snapshot(localID: String) async -> RelaySnapshot {
         await withCheckedContinuation { result in
             queue.async {
-                result.resume(returning: self.state.withLock { $0.viewers.values.contains { $0.isStreaming } })
+                let snapshot = self.state.withLock { state in
+                    let viewers = state.viewers.values.filter { $0.isStreaming }
+                    let active = viewers.filter { $0.activeID != nil }
+                    let local = active.first { $0.isLocal && $0.activeID == localID }
+                    let newest = active.max { $0.order < $1.order }
+                    return RelaySnapshot(hasViewers: !viewers.isEmpty, channelID: (local ?? newest)?.activeID)
+                }
+                result.resume(returning: snapshot)
             }
         }
     }
@@ -77,14 +91,23 @@ final class LiveRelay: Sendable {
     func route(_ viewer: Viewer, request: String) {
         do {
             let parsed = try RelayRequest(request, currentChannelID: state.withLock { $0.currentChannelID })
-            viewer.play(parsed.upstreamRequest(to: source(parsed.channelID)), channelID: parsed.channelID)
+            let order = state.withLock {
+                $0.nextOrder += 1
+                return $0.nextOrder
+            }
+            viewer.play(parsed, source: source(parsed.channelID), order: order)
         } catch {
             viewer.finish(error.rawValue)
         }
     }
 
-    func didStart(_ channelID: String) {
-        state.withLock { $0.currentChannelID = channelID }
+    func didStart(_ channelID: String, order: Int) {
+        state.withLock { state in
+            // A slow response must not undo a newer successful selection.
+            guard order > state.selectedOrder else { return }
+            state.selectedOrder = order
+            state.currentChannelID = channelID
+        }
     }
 
     func remove(_ viewer: Viewer) {

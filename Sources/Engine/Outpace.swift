@@ -121,8 +121,8 @@ final class Outpace {
         throw EngineError.portCheckTimeout(port)
     }
 
-    func hasViewers() async -> Bool {
-        await relay?.hasViewers() ?? false
+    func snapshot(localID: String) async -> RelaySnapshot {
+        await relay?.snapshot(localID: localID) ?? RelaySnapshot()
     }
 
     @discardableResult

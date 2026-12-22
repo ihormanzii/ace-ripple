@@ -10,8 +10,10 @@ struct RelayHarness {
             target.appending(component: id)
         }
         Task.detached {
-            while readLine() != nil {
-                let status = await relay.hasViewers() ? "active" : "idle"
+            while let command = readLine() {
+                let snapshot = await relay.snapshot(localID: command)
+                let status =
+                    command == "status" ? (snapshot.hasViewers ? "active" : "idle") : (snapshot.channelID ?? "none")
                 FileHandle.standardOutput.write(Data((status + "\n").utf8))
             }
         }
