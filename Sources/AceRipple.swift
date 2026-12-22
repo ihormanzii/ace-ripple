@@ -43,14 +43,13 @@ private struct RipplePanel: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("Ace Ripple").font(.headline)
-                    Button {
-                        Player.shared.choose()
-                    } label: {
-                        Text(Player.shared.name.map { "Open in " + $0 } ?? "Choose a player…")
-                            .font(.caption).lineLimit(1)
-                    }.buttonStyle(.link).help("Choose a media player")
+                    Text("Current video player: \(Player.shared.name ?? "None")")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Button("Choose video player") { Player.shared.choose() }
+                        .buttonStyle(.link).font(.caption)
                 }
                 Spacer()
                 Button { NSApp.activate(); openSettings() } label: {
