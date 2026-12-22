@@ -21,10 +21,14 @@ struct Icon {
                 c.addPath(shape)
                 c.clip()
                 let gradient = CGGradient(colorSpace: CGColorSpaceCreateDeviceRGB(),
-                    colorComponents: [0.06,0.83,0.98,1, 0.11,0.35,0.97,1, 0.47,0.13,0.91,1],
+                    colorComponents: [0.205, 0.217, 0.24, 1, 0.10, 0.11, 0.13, 1, 0.052, 0.056, 0.067, 1],
                     locations: [0,0.48,1], count: 3)!
                 c.drawLinearGradient(gradient, start: CGPoint(x: 180,y: 925), end: CGPoint(x: 825,y: 80),
                                      options: [.drawsAfterEndLocation,.drawsBeforeStartLocation])
+                c.setLineWidth(5)
+                c.setStrokeColor(CGColor(gray: 1, alpha: 0.13))
+                c.addPath(shape)
+                c.strokePath()
                 c.translateBy(x: 512, y: 512)
                 RippleMark.draw(c, small: false)
                 let file = "builds/Ripple.iconset/icon_\(base)x\(base)\(scale == 2 ? "@2x" : "").png"

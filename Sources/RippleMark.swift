@@ -5,7 +5,7 @@ enum RippleMark {
         let icon = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.translateBy(x: 10.5, y: 9)
-            context.scaleBy(x: 0.026, y: 0.026)
+            context.scaleBy(x: 0.031, y: 0.031)
             draw(context, small: true)
             return true
         }
@@ -17,15 +17,14 @@ enum RippleMark {
         let ink = small ? NSColor.black.cgColor : NSColor.white.cgColor
         context.setLineCap(.round)
         context.setStrokeColor(ink)
-        for radius: CGFloat in [220, 328] {
-            context.setLineWidth(small ? 62 : 49)
-            context.setAlpha(small || radius == 220 ? 1 : 0.65)
-            for angle: CGFloat in [0, .pi] {
-                context.addArc(center: .zero, radius: radius, startAngle: angle - 0.81,
-                               endAngle: angle + 0.81, clockwise: false)
-                context.strokePath()
-            }
+        context.setLineWidth(small ? 57 : 34)
+        context.setAlpha(small ? 1 : 0.64)
+        for angle: CGFloat in [0, .pi] {
+            context.addArc(center: .zero, radius: 268, startAngle: angle - 0.68,
+                           endAngle: angle + 0.68, clockwise: false)
+            context.strokePath()
         }
+        context.translateBy(x: -9, y: 0)
         context.setAlpha(1)
         context.setFillColor(ink)
         context.move(to: CGPoint(x: -82, y: 111))
