@@ -2,7 +2,21 @@ import Foundation
 
 @main
 struct Check {
+    @MainActor
     static func main() {
+        let suite = "AceRippleTests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let custom = URL(filePath: "/System/Applications/QuickTime Player.app", directoryHint: .isDirectory)
+        let player = Player(defaults: defaults)
+        precondition(player.select(custom))
+        precondition(Player(defaults: defaults).url?.path == custom.path)
+        precondition(!player.select(URL(filePath: "/bin/sh")))
+        precondition(player.url?.path == custom.path)
+        defaults.set("/missing/Player.app", forKey: "player")
+        precondition(Player(defaults: defaults).url == nil)
+        print("PASS custom player selection, persistence, invalid and removed apps")
+
         let id = String(repeating: "a", count: 40)
         for value in [id, " ACESTREAM://\(id.uppercased())\n", "acestream://\(id)/"] {
             let channel = Channel(value)!

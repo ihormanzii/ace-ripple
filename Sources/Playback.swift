@@ -1,25 +1,12 @@
 import AppKit
 import Observation
 
-enum Player: String, CaseIterable, Identifiable {
-    case vlc = "VLC"
-    case iina = "IINA"
-    var id: String { rawValue }
-    var url: URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: self == .vlc ? "org.videolan.vlc" : "com.colliderli.iina")
-    }
-    static var selected: Player? {
-        let choice = Player(rawValue: UserDefaults.standard.string(forKey: "player") ?? "")
-        return choice?.url != nil ? choice : allCases.first { $0.url != nil }
-    }
-}
-
 @Observable @MainActor
 final class Playback {
     static let shared = Playback()
     let engine = Outpace()
     private var monitor: PlaybackRecovery?
-    private var pending: Channel?
+    private var pending: (channel: Channel, player: URL)?
     private(set) var starting = false
     private(set) var current: Channel?
     private(set) var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
@@ -42,20 +29,8 @@ final class Playback {
             alert("Invalid link", "Enter an acestream:// link or a 40-character hexadecimal content ID.")
             return
         }
-        guard Player.selected != nil else {
-            let dialog = NSAlert()
-            dialog.messageText = "Choose a player for Ace Ripple"
-            dialog.informativeText = "Install VLC or IINA, then open your link again."
-            for title in ["Get VLC", "Get IINA", "Cancel"] { dialog.addButton(withTitle: title) }
-            NSApp.activate()
-            switch dialog.runModal() {
-            case .alertFirstButtonReturn: NSWorkspace.shared.open(URL(string: "https://www.videolan.org/vlc/")!)
-            case .alertSecondButtonReturn: NSWorkspace.shared.open(URL(string: "https://iina.io/")!)
-            default: break
-            }
-            return
-        }
-        pending = channel
+        guard let player = Player.shared.url ?? Player.shared.choose() else { return }
+        pending = (channel, player)
         guard !starting else { return }
         starting = true
         Task {
@@ -64,7 +39,7 @@ final class Playback {
                 monitor?.cancel()
                 do {
                     try await engine.start()
-                    guard let next = pending, let player = Player.selected?.url else { stop(); return }
+                    guard let (next, player) = pending else { stop(); return }
                     pending = nil
                     _ = try await NSWorkspace.shared.open([next.playback], withApplicationAt: player,
                                                            configuration: NSWorkspace.OpenConfiguration())

@@ -45,8 +45,12 @@ private struct RipplePanel: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
                 VStack(alignment: .leading) {
                     Text("Ace Ripple").font(.headline)
-                    Text(Player.selected.map { "Open in " + $0.rawValue } ?? "VLC or IINA required")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        Player.shared.choose()
+                    } label: {
+                        Text(Player.shared.name.map { "Open in " + $0 } ?? "Choose a player…")
+                            .font(.caption).lineLimit(1)
+                    }.buttonStyle(.link).help("Choose a media player")
                 }
                 Spacer()
                 Button { NSApp.activate(); openSettings() } label: {
@@ -133,7 +137,6 @@ private struct Metrics: View {
 }
 
 private struct PreferencesView: View {
-    @AppStorage("player") private var player = Player.selected?.rawValue ?? "VLC"
     @AppStorage("buffer") private var buffer = 6
     @AppStorage("idle") private var idle = 90
     @AppStorage("statistics") private var stats = true
@@ -141,8 +144,9 @@ private struct PreferencesView: View {
 
     var body: some View {
         Form {
-            Picker("Preferred player", selection: $player) {
-                ForEach(Player.allCases) { item in Text(item.rawValue).tag(item.rawValue) }
+            LabeledContent("Media player") {
+                Text(Player.shared.name ?? "None").lineLimit(1).truncationMode(.middle)
+                Button("Choose…") { Player.shared.choose() }
             }
             Stepper("Startup buffer · \(buffer) s", value: $buffer, in: 2...30)
             Picker("Stop after last viewer", selection: $idle) {

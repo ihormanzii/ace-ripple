@@ -20,7 +20,7 @@ app:
 
 test:
 	mkdir -p builds
-	$(SWIFTC) Tests/Check.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
+	$(SWIFTC) Tests/Check.swift Sources/Player.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
 	builds/check
 	$(SWIFTC) Tests/RelayHarness.swift Sources/Engine/LiveRelay.swift -o builds/relay-test
 	python3 Tests/test-relay.py
