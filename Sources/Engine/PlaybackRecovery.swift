@@ -4,6 +4,8 @@ import Network
 // One instance per live playback. A new link or a player exit cancels the old session.
 struct RecoveryState {
     enum Action { case wait, reopen, stop }
+    private static let wakeGrace: Duration = .seconds(4)
+    private static let reconnectDelay: Duration = .seconds(10)
     private var wasConnected = false
     private var idleSince: Duration?
     private var recoveryStart: Duration?
@@ -29,9 +31,9 @@ struct RecoveryState {
         if isSleeping || !isOnline { return .wait }
         if let start = recoveryStart {
             // Give the existing connection time to recover before reopening the player.
-            guard now - start >= .seconds(4) else { return .wait }
+            guard now - start >= Self.wakeGrace else { return .wait }
             if !hasViewers {
-                guard now - start >= .seconds(10) else { return .wait }
+                guard now - start >= Self.reconnectDelay else { return .wait }
                 recoveryStart = nil
                 wasConnected = false
                 return .reopen
@@ -51,6 +53,7 @@ struct RecoveryState {
 
 @MainActor
 final class PlaybackRecovery {
+    private static let pollInterval: Duration = .seconds(3)
     private let path = NWPathMonitor()
     private let start = ContinuousClock.now
     private var now: Duration { start.duration(to: .now) }
@@ -59,7 +62,7 @@ final class PlaybackRecovery {
     private var observers: [NSObjectProtocol] = []
     private var isInitialPath = true
 
-    func startMonitoring(engine: Outpace, onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
+    func startMonitoring(engine: any PlaybackEngine, onAction: @escaping @MainActor (RecoveryState.Action) -> Void) {
         let center = NSWorkspace.shared.notificationCenter
         // Both callbacks are explicitly delivered on the main queue.
         observers = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification].map { name in
@@ -88,13 +91,14 @@ final class PlaybackRecovery {
                     onAction(action)
                     return
                 }
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                do { try await Task.sleep(for: Self.pollInterval) } catch { return }
             }
         }
     }
 
     func cancel() {
         pollingTask?.cancel()
+        pollingTask = nil
         path.cancel()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers.removeAll()

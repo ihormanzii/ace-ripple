@@ -14,21 +14,22 @@ app:
 	ditto builds/engine/licenses "$(APP)/Contents/Resources/Outpace"
 	cp LICENSE builds/Ripple.icns "$(APP)/Contents/Resources/"
 	cp builds/engine/outpace-bin "$(APP)/Contents/MacOS/outpace"
+	xcrun strip -S "$(APP)/Contents/MacOS/Ace Ripple"
 	codesign --force --sign - --timestamp=none "$(APP)/Contents/MacOS/outpace"
 	codesign --force --sign - --timestamp=none "$(APP)"
 	codesign --verify --strict --deep "$(APP)"
+	python3 Scripts/check-paths.py "$(APP)/Contents/MacOS"
 
 format:
-	swift format --in-place --recursive Sources Scripts Tests
+	swift format --in-place --recursive Sources Scripts Tests Package.swift
 
 lint:
-	swift format lint --strict --recursive Sources Scripts Tests
+	swift format lint --strict --recursive Sources Scripts Tests Package.swift
 
 test:
 	mkdir -p builds
-	$(SWIFTC) Tests/Check.swift Sources/Player.swift Sources/Preferences.swift Sources/Channel.swift Sources/Engine/*.swift -o builds/check
-	builds/check
-	$(SWIFTC) Tests/RelayHarness.swift Sources/Channel.swift Sources/Engine/LiveRelay.swift -o builds/relay-test
+	swift test -Xswiftc -warnings-as-errors
+	$(SWIFTC) Tests/RelayHarness.swift Sources/Channel.swift Sources/Engine/LiveRelay.swift Sources/Engine/RelayRequest.swift -o builds/relay-test
 	python3 Tests/test-relay.py
 
 dmg: app

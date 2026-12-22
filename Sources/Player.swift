@@ -4,14 +4,13 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class Player {
-    static let shared = Player()
     private let defaults: UserDefaults
     private var selection: String
     private static let bundleIdentifiers = ["VLC": "org.videolan.vlc", "IINA": "com.colliderli.iina"]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        selection = defaults.string(forKey: "player") ?? ""
+        selection = defaults.string(forKey: Preferences.playerKey) ?? ""
     }
 
     var url: URL? {
@@ -48,7 +47,7 @@ final class Player {
     func select(_ url: URL) -> Bool {
         guard Self.isValidPlayer(url) else { return false }
         selection = url.path
-        defaults.set(selection, forKey: "player")
+        defaults.set(selection, forKey: Preferences.playerKey)
         return true
     }
 

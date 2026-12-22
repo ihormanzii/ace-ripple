@@ -24,7 +24,7 @@ To open links directly, select **Settings → Make Default for acestream://**.
 The built-in [Outpace](https://github.com/outpace-stream/outpace-engine/tree/78caa9eebd847ffad4abe3d7522972e26dc91a3a) engine plays public, unencrypted streams. A Swift relay reconnects after interruptions.
 
 > [!IMPORTANT]
-> Use a trusted network. Peers can see your IP. The TV relay on port 6888 allows access without authentication. Starting with 1.1.3, the engine API on port 6878 is local to your Mac.
+> Use a trusted network. Peers can see your IP. Anyone who can reach port 6888 can watch or change the stream without authentication. Starting with 1.1.3, the engine API on port 6878 is local to your Mac.
 
 <details>
 <summary>macOS blocked the app?</summary>
@@ -36,7 +36,7 @@ Ace Ripple is ad hoc signed and hasn't been notarized. See [Apple’s guide](htt
 <details>
 <summary>Watch on a TV</summary>
 
-Start playback on your Mac. On the same network, open `http://MAC-IP:6888/live` in your TV’s player, replacing `MAC-IP` with your Mac’s local IP address.
+Start playback on your Mac. On the same network, open `http://MAC-IP:6888/live` in your TV’s player, replacing `MAC-IP` with your Mac’s local IP address. To switch channels directly from the TV, open `http://MAC-IP:6888/live?id=CONTENT_ID` with a 40-character hex ID.
 
 </details>
 

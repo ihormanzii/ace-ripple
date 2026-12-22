@@ -1,28 +1,19 @@
 import Foundation
+import Network
 
 @MainActor
 final class Outpace {
-    struct StreamStatistics: Decodable {
-        let bitrate: Double?
-        let peers: Int?
-        let bufferMilliseconds: Double?
-
-        private enum CodingKeys: String, CodingKey {
-            case bitrate
-            case peers
-            case bufferMilliseconds = "buffer_ms"
-        }
-    }
-
-    static func statistics(for channel: Channel) async -> StreamStatistics? {
-        await read(channel.statusURL)
-    }
+    private static let startupTimeout: Duration = .seconds(5)
+    private static let startupPollInterval: Duration = .milliseconds(35)
+    private static let portProbeTimeout: DispatchTimeInterval = .seconds(1)
+    private static let shutdownTimeout: Duration = .seconds(2)
+    private static let exitPollInterval: Duration = .milliseconds(25)
+    private static let minimumPrebufferTimeout = 15
 
     private var process: Process?
     private var relay: LiveRelay?
     private var bufferSeconds: Int?
     private var shutdownTask: Task<Void, Never>?
-    private static let ports = "\(Channel.enginePort) and \(Channel.relayPort)"
 
     var memoryBytes: Int64? {
         guard let process, process.isRunning else { return nil }
@@ -33,18 +24,25 @@ final class Outpace {
     }
 
     func start() async throws {
+        try Task.checkCancellation()
+        guard let expected = Bundle.main.object(forInfoDictionaryKey: "OutpaceVersion") as? String,
+            let executable = Bundle.main.url(forAuxiliaryExecutable: "outpace")
+        else {
+            throw EngineError.missingEngine
+        }
         let seconds = Preferences.bufferSeconds
-        if let process, process.isRunning, relay?.isReady == true, bufferSeconds == seconds, await isHealthy() {
+        if let process, process.isRunning, relay?.readiness == .ready, bufferSeconds == seconds,
+            (try? await OutpaceAPI.version()) == expected
+        {
+            try Task.checkCancellation()
             return
         }
+        try Task.checkCancellation()
         await stop()?.value
-        guard let executable = Bundle.main.url(forAuxiliaryExecutable: "outpace") else {
-            throw EngineError("The bundled Outpace executable is missing.")
-        }
-        let relayResponse = await Self.request(Channel.relayURL.appending(path: "clients"))
-        guard relayResponse == nil, !(await isHealthy()) else {
-            throw EngineError("Ports \(Self.ports) must be free. Quit the previous engine first.")
-        }
+        try Task.checkCancellation()
+        try await Self.checkPort(Channel.enginePort)
+        try await Self.checkPort(Channel.relayPort)
+        try Task.checkCancellation()
         let directory = URL.applicationSupportDirectory.appending(path: "Ace Ripple", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let child = Process()
@@ -58,54 +56,70 @@ final class Outpace {
             "OUTPACE_CACHE_DIR": directory.appending(path: "Cache").path(),
             "OUTPACE_ENABLE_INBOUND": "false", "OUTPACE_ENABLE_SEEDING": "false",
             "OUTPACE_ENABLE_PORT_MAPPING": "false", "OUTPACE_PREBUFFER_MS": String(seconds * 1000),
-            "OUTPACE_PREBUFFER_TIMEOUT_MS": String(max(15, seconds) * 1000),
+            "OUTPACE_PREBUFFER_TIMEOUT_MS": String(max(Self.minimumPrebufferTimeout, seconds) * 1000),
         ]
-        try child.run()
-        process = child
-        bufferSeconds = seconds
+        let listener = try LiveRelay { id in
+            Channel.engineURL.appending(path: "streams/ace").appending(component: id)
+        }
+        relay = listener
         do {
-            relay = try LiveRelay { id in
-                Channel.engineURL.appending(path: "streams/ace").appending(component: id)
-            }
+            try child.run()
+            process = child
+            bufferSeconds = seconds
+            try await waitForStartup(child, listener: listener, expected: expected)
         } catch {
-            stop()
+            if relay === listener { await stop()?.value }
             throw error
         }
-        let deadline = ContinuousClock.now + .seconds(5)
-        while child.isRunning && ContinuousClock.now < deadline {
-            if relay?.isReady == true, await isHealthy(), child.isRunning { return }
-            try await Task.sleep(for: .milliseconds(35))
+    }
+
+    private func waitForStartup(_ child: Process, listener: LiveRelay, expected: String) async throws {
+        let deadline = ContinuousClock.now + Self.startupTimeout
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            guard child.isRunning else { throw EngineError.exited(child.terminationStatus) }
+            switch listener.readiness {
+            case .ready:
+                if let actual = try? await OutpaceAPI.version() {
+                    try Task.checkCancellation()
+                    guard actual == expected else { throw EngineError.versionMismatch(expected, actual) }
+                    if child.isRunning { return }
+                }
+            case .failed(let error), .waiting(let error):
+                if error == .posix(.EADDRINUSE) { throw EngineError.portInUse(Channel.relayPort) }
+                throw EngineError.listener(error)
+            case .cancelled: throw CancellationError()
+            default: break
+            }
+            try await Task.sleep(for: Self.startupPollInterval)
         }
-        stop()
-        throw EngineError("Outpace failed to start. Check that ports \(Self.ports) are available.")
+        throw EngineError.timeout
+    }
+
+    // A TCP probe distinguishes a listener from sockets still in TIME_WAIT.
+    // Do not send HTTP requests to an unknown service.
+    private static func checkPort(_ port: UInt16) async throws {
+        guard let endpoint = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EINVAL) }
+        let connection = NWConnection(host: "127.0.0.1", port: endpoint, using: .tcp)
+        defer { connection.cancel() }
+        let (states, continuation) = AsyncStream<NWConnection.State>.makeStream()
+        connection.stateUpdateHandler = { continuation.yield($0) }
+        connection.start(queue: .main)
+        DispatchQueue.main.asyncAfter(deadline: .now() + portProbeTimeout) { continuation.finish() }
+        for await state in states {
+            switch state {
+            case .ready: throw EngineError.portInUse(port)
+            case .waiting(.posix(.ECONNREFUSED)), .failed(.posix(.ECONNREFUSED)): return
+            case .waiting(let error), .failed(let error): throw error
+            default: continue
+            }
+        }
+        try Task.checkCancellation()
+        throw EngineError.portCheckTimeout(port)
     }
 
     func hasViewers() async -> Bool {
         await relay?.hasViewers() ?? false
-    }
-
-    private func isHealthy() async -> Bool {
-        struct Version: Decodable {
-            struct Result: Decodable { let version: String }
-            let result: Result
-        }
-        let url = Channel.engineURL.appending(path: "server/api")
-            .appending(queryItems: [URLQueryItem(name: "method", value: "get_version")])
-        let version: Version? = await Self.read(url)
-        guard let expected = Bundle.main.object(forInfoDictionaryKey: "OutpaceVersion") as? String else { return false }
-        return version?.result.version == expected
-    }
-
-    private static func request(_ url: URL) async -> (Data, URLResponse)? {
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1)
-        return try? await URLSession.shared.data(for: request)
-    }
-
-    private static func read<T: Decodable>(_ url: URL) async -> T? {
-        guard let (data, response) = await request(url),
-            (response as? HTTPURLResponse)?.statusCode == 200
-        else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
     }
 
     @discardableResult
@@ -121,22 +135,40 @@ final class Outpace {
     static func stopChild(_ child: Process) async {
         guard child.isRunning else { return }
         child.interrupt()
-        let deadline = ContinuousClock.now + .seconds(2)
+        let deadline = ContinuousClock.now + shutdownTimeout
         while child.isRunning && ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: exitPollInterval)
         }
         if child.isRunning {
             kill(child.processIdentifier, SIGKILL)
             // Give Foundation time to observe the exit before a restart reuses the ports.
-            for _ in 0..<20 {
-                guard child.isRunning else { return }
-                try? await Task.sleep(for: .milliseconds(25))
+            let exitDeadline = ContinuousClock.now + .milliseconds(500)
+            while child.isRunning && ContinuousClock.now < exitDeadline {
+                try? await Task.sleep(for: exitPollInterval)
             }
         }
     }
 }
 
-private struct EngineError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+enum EngineError: LocalizedError {
+    case missingEngine
+    case portInUse(UInt16)
+    case portCheckTimeout(UInt16)
+    case exited(Int32)
+    case listener(NWError)
+    case versionMismatch(String, String)
+    case timeout
+
+    var errorDescription: String? {
+        switch self {
+        case .missingEngine: "Outpace or its version is missing. Reinstall Ace Ripple."
+        case .portCheckTimeout(let port): "Timed out checking port \(port)."
+        case .portInUse(let port): "Port \(port) is in use. Quit the app using it and try again."
+        case .exited(let code): "Outpace exited during startup (status \(code))."
+        case .listener(let error):
+            "Cannot start the TV relay on port \(Channel.relayPort). \(error.localizedDescription)"
+        case .versionMismatch(let expected, let actual): "Expected Outpace \(expected), received \(actual)."
+        case .timeout: "Outpace did not respond on port \(Channel.enginePort) in time."
+        }
+    }
 }

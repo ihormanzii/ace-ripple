@@ -1,6 +1,8 @@
 import Foundation
 
 enum Preferences {
+    static let recentKey = "recent"
+    static let playerKey = "player"
     static let bufferKey = "buffer"
     static let idleKey = "idle"
     static let statisticsKey = "statistics"

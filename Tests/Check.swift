@@ -1,78 +1,68 @@
 import Foundation
+import Testing
 
-@main
+@testable import AceRippleCore
+
 @MainActor
-struct Check {
-    static func main() async throws {
-        try await checkShutdown()
-        checkPlayerSelection()
-        checkChannels()
-        try checkStreamStatistics()
-        checkRecovery()
-    }
-
-    private static func checkShutdown() async throws {
+struct CoreTests {
+    @Test func checkShutdown() async throws {
         let child = Process()
         let ready = Pipe()
         child.executableURL = URL(filePath: "/bin/sh")
         child.arguments = ["-c", "trap '' INT; echo ready; exec /bin/sleep 10"]
         child.standardOutput = ready
         try child.run()
-        precondition(ready.fileHandleForReading.availableData == Data("ready\n".utf8))
+        #expect(ready.fileHandleForReading.availableData == Data("ready\n".utf8))
         let shutdown = Task { await Outpace.stopChild(child) }
         try await Task.sleep(for: .milliseconds(100))
-        precondition(child.isRunning, "Shutdown blocked the main actor")
+        #expect(child.isRunning, "Shutdown blocked the main actor")
         await shutdown.value
-        precondition(!child.isRunning && child.terminationStatus == SIGKILL)
-        print("PASS nonblocking shutdown of a child ignoring SIGINT")
+        #expect(!child.isRunning && child.terminationStatus == SIGKILL)
     }
 
-    private static func checkPlayerSelection() {
+    @Test func checkPlayerSelection() throws {
         let suite = "AceRippleTests-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let custom = URL(filePath: "/System/Applications/QuickTime Player.app", directoryHint: .isDirectory)
         let player = Player(defaults: defaults)
-        precondition(player.select(custom))
-        precondition(Player(defaults: defaults).url?.path == custom.path)
-        precondition(!player.select(URL(filePath: "/bin/sh")))
-        precondition(player.url?.path == custom.path)
-        defaults.set("/missing/Player.app", forKey: "player")
-        precondition(Player(defaults: defaults).url == nil)
-        print("PASS custom player selection, persistence, invalid and removed apps")
+        #expect(player.select(custom))
+        #expect(Player(defaults: defaults).url?.path == custom.path)
+        #expect(!player.select(URL(filePath: "/bin/sh")))
+        #expect(player.url?.path == custom.path)
+        defaults.set("/missing/Player.app", forKey: Preferences.playerKey)
+        #expect(Player(defaults: defaults).url == nil)
     }
 
-    private static func checkChannels() {
-        precondition(Channel.engineAddress == "127.0.0.1:6878")
+    @Test func checkChannels() throws {
+        #expect(Channel.engineAddress == "127.0.0.1:6878")
         let id = String(repeating: "a", count: 40)
         for value in [id, " ACESTREAM://\(id.uppercased())\n", "acestream://\(id)/"] {
-            let channel = Channel(value)!
-            precondition(channel.playbackURL.absoluteString == "http://127.0.0.1:6888/live?id=\(id)")
-            precondition(channel.statusURL.absoluteString == "http://127.0.0.1:6878/streams/ace/\(id)/status")
+            let channel = try #require(Channel(value))
+            #expect(channel.playbackURL.absoluteString == "http://127.0.0.1:6888/live?id=\(id)")
+            #expect(channel.statusURL.absoluteString == "http://127.0.0.1:6878/streams/ace/\(id)/status")
         }
         for input in [
             "", id + "a", "acestream://bad", "acestream://\(id)/path", "https://\(id)", "acestream://user@\(id)",
         ] {
-            precondition(Channel(input) == nil)
+            #expect(Channel(input) == nil)
         }
-        print("PASS content IDs, links and URL validation")
     }
 
-    private static func checkStreamStatistics() throws {
+    @Test func checkStreamStatistics() throws {
         let decoder = JSONDecoder()
         let data = Data(#"{"bitrate":6200000,"peers":18,"buffer_ms":5800}"#.utf8)
-        let sample = try decoder.decode(Outpace.StreamStatistics.self, from: data)
-        precondition(sample.bufferMilliseconds == 5_800 && sample.bitrate == 6_200_000 && sample.peers == 18)
-        let missing = try decoder.decode(Outpace.StreamStatistics.self, from: Data("{}".utf8))
-        precondition(missing.bufferMilliseconds == nil)
-        print("PASS Outpace statistics with and without buffer_ms")
+        let sample = try decoder.decode(OutpaceAPI.StreamStatistics.self, from: data)
+        #expect(sample.bufferMilliseconds == 5_800 && sample.bitrate == 6_200_000 && sample.peers == 18)
+        let missing = try decoder.decode(OutpaceAPI.StreamStatistics.self, from: Data("{}".utf8))
+        #expect(missing.bufferMilliseconds == nil)
     }
 
-    private static func checkRecovery() {
+    @Test func checkRecovery() {
         var state = RecoveryState()
         func check(_ seconds: Int, _ hasViewers: Bool, _ expected: RecoveryState.Action = .wait) {
             let action = state.probe(hasViewers: hasViewers, now: .seconds(seconds), idleSeconds: 90)
-            precondition(action == expected, "Unexpected action at \(seconds)s")
+            #expect(action == expected, "Unexpected action at \(seconds)s")
         }
         state.pathChanged(isOnline: false, now: .zero)
         check(0, false)
@@ -109,9 +99,7 @@ struct Check {
         check(491, false, .stop)
         state = RecoveryState()
         for time in [0, 600] {
-            precondition(state.probe(hasViewers: false, now: .seconds(time), idleSeconds: 0) == .wait)
+            #expect(state.probe(hasViewers: false, now: .seconds(time), idleSeconds: 0) == .wait)
         }
-        print("PASS last viewer departure, reconnect and Never")
-        print("PASS sleep, wake, network loss, healthy handoff, manual stop and idle timeout")
     }
 }

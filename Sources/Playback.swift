@@ -1,23 +1,47 @@
 import AppKit
 import Observation
 
+@MainActor
+protocol PlaybackEngine: AnyObject {
+    var memoryBytes: Int64? { get }
+    func start() async throws
+    func hasViewers() async -> Bool
+    @discardableResult func stop() -> Task<Void, Never>?
+}
+
+extension Outpace: PlaybackEngine {}
+
 @MainActor @Observable
 final class Playback {
-    static let shared = Playback()
-    let engine = Outpace()
+    let engine: any PlaybackEngine
+    let player: Player
+    let history: PlaybackHistory
+    private let openPlayer: @MainActor (URL, URL) async throws -> Void
     private var monitor: PlaybackRecovery?
     private var pending: (channel: Channel, playerURL: URL)?
-    private(set) var isStarting = false
+    private var launchTask: Task<Void, Never>?
+    var isStarting: Bool { launchTask != nil }
     private(set) var currentChannel: Channel?
-    private(set) var recentIDs = UserDefaults.standard.stringArray(forKey: "recent") ?? []
 
-    func clearHistory() {
-        recentIDs.removeAll()
-        UserDefaults.standard.removeObject(forKey: "recent")
+    init(
+        engine: any PlaybackEngine = Outpace(), player: Player = Player(),
+        history: PlaybackHistory = PlaybackHistory(),
+        openPlayer: @escaping @MainActor (URL, URL) async throws -> Void = { url, player in
+            _ = try await NSWorkspace.shared.open(
+                [url], withApplicationAt: player,
+                configuration: NSWorkspace.OpenConfiguration())
+        }
+    ) {
+        self.engine = engine
+        self.player = player
+        self.history = history
+        self.openPlayer = openPlayer
     }
 
     @discardableResult
     func stop() -> Task<Void, Never>? {
+        launchTask?.cancel()
+        launchTask = nil
         monitor?.cancel()
         monitor = nil
         currentChannel = nil
@@ -25,34 +49,40 @@ final class Playback {
         return engine.stop()
     }
 
-    func play(_ channel: Channel?) {
+    @discardableResult
+    func play(_ channel: Channel?) -> Bool {
         guard let channel else {
             showAlert("Invalid link", "Enter an acestream:// link or a 40-character hexadecimal content ID.")
-            return
+            return false
         }
-        guard let playerURL = Player.shared.url ?? Player.shared.choose() else { return }
+        guard let playerURL = player.url ?? player.choose() else { return false }
+        enqueue(channel, playerURL: playerURL)
+        return true
+    }
+
+    private func enqueue(_ channel: Channel, playerURL: URL) {
         pending = (channel, playerURL)
-        guard !isStarting else { return }
-        isStarting = true
-        Task {
-            defer { isStarting = false }
-            while pending != nil {
+        guard launchTask == nil else { return }
+        launchTask = Task {
+            defer { if !Task.isCancelled { launchTask = nil } }
+            while !Task.isCancelled && pending != nil {
                 monitor?.cancel()
                 do {
                     try await engine.start()
-                    guard let (next, playerURL) = pending else {
-                        stop()
-                        return
-                    }
+                    guard !Task.isCancelled, let next = pending else { return }
                     pending = nil
-                    _ = try await NSWorkspace.shared.open(
-                        [next.playbackURL], withApplicationAt: playerURL,
-                        configuration: NSWorkspace.OpenConfiguration())
-                    currentChannel = next
-                    recentIDs = [next.id] + recentIDs.filter { $0 != next.id }.prefix(9)
-                    UserDefaults.standard.set(recentIDs, forKey: "recent")
-                    monitorPlayback(next, playerURL: playerURL)
+                    do {
+                        try await openPlayer(next.channel.playbackURL, next.playerURL)
+                    } catch {
+                        if pending != nil { continue }
+                        throw error
+                    }
+                    guard !Task.isCancelled else { return }
+                    currentChannel = next.channel
+                    history.record(next.channel)
+                    monitorPlayback(next.channel, playerURL: next.playerURL)
                 } catch {
+                    guard !Task.isCancelled else { return }
                     stop()
                     showAlert("Could not play stream", error.localizedDescription)
                 }
@@ -67,7 +97,7 @@ final class Playback {
             if action == .reopen
                 && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
             {
-                self?.play(channel)
+                self?.enqueue(channel, playerURL: playerURL)
             } else {
                 self?.stop()
             }

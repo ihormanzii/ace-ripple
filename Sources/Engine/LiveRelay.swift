@@ -2,91 +2,96 @@ import Foundation
 import Network
 import Synchronization
 
-// The listener, connections, timers and URLSession delegate callbacks share one serial queue.
-// Only readiness is read outside that queue.
-final class LiveRelay: @unchecked Sendable {
+final class LiveRelay: Sendable {
+    private enum Limits {
+        static let viewers = 128
+        static let transportPacketBytes = 188
+        static let headerBytes = 16 * 1024
+        static let headerTimeout: DispatchTimeInterval = .seconds(5)
+        static let stallTimeout: DispatchTimeInterval = .seconds(12)
+        static let slowClientTimeout: DispatchTimeInterval = .seconds(30)
+        static let pauseBytes = 512 * 1024
+        static let resumeBytes = 128 * 1024
+        static let retryDelays = [1, 2, 4, 8, 8, 8]
+        static let stableStream: Duration = .seconds(10)
+    }
+
+    private struct State {
+        var viewers: [ObjectIdentifier: Viewer] = [:]
+        var currentChannelID: String?
+        var stopped = false
+    }
+
     private let queue = DispatchQueue(label: "com.ihormanzii.aceripple.relay", qos: .userInitiated)
     private let listener: NWListener
-    private let ready = Mutex(false)
-    private var viewers: [ObjectIdentifier: Viewer] = [:]
-    private var currentChannelID: String?
+    private let state = Mutex(State())
+    private let listenerState = Mutex<NWListener.State>(.setup)
     private let source: @Sendable (String) -> URL
-    var isReady: Bool { ready.withLock { $0 } }
+    var readiness: NWListener.State { listenerState.withLock { $0 } }
 
     init(port: UInt16 = Channel.relayPort, loopback: Bool = false, source: @escaping @Sendable (String) -> URL) throws {
         self.source = source
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         if loopback { parameters.requiredInterfaceType = .loopback }
-        listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
+        guard let endpoint = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EINVAL) }
+        listener = try NWListener(using: parameters, on: endpoint)
         listener.stateUpdateHandler = { [weak self] state in
-            self?.ready.withLock { $0 = state == .ready }
+            self?.listenerState.withLock { $0 = state }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            guard let self, self.viewers.count < 128 else {
+            guard let self else {
                 connection.cancel()
                 return
             }
             let viewer = Viewer(connection, queue: self.queue, relay: self)
-            self.viewers[ObjectIdentifier(viewer)] = viewer
-            viewer.start()
+            let accepted = self.state.withLock { state in
+                guard !state.stopped, state.viewers.count < Limits.viewers else { return false }
+                state.viewers[ObjectIdentifier(viewer)] = viewer
+                return true
+            }
+            if accepted { viewer.start() } else { connection.cancel() }
         }
         listener.start(queue: queue)
     }
 
-    private var hasActiveViewers: Bool { viewers.values.contains { $0.isStreaming } }
-
     func hasViewers() async -> Bool {
         await withCheckedContinuation { result in
-            queue.async { result.resume(returning: self.hasActiveViewers) }
+            queue.async {
+                result.resume(returning: self.state.withLock { $0.viewers.values.contains { $0.isStreaming } })
+            }
         }
     }
 
     func stop() {
         listener.cancel()
         queue.async { [self] in
-            for viewer in Array(viewers.values) { viewer.close() }
+            let viewers = state.withLock { state in
+                state.stopped = true
+                return Array(state.viewers.values)
+            }
+            for viewer in viewers { viewer.close() }
         }
     }
 
     private func route(_ viewer: Viewer, request: String) {
-        let lines = request.components(separatedBy: "\r\n")
-        let tokens = lines[0].split(separator: " ")
-        guard tokens.count == 3, ["GET", "HEAD"].contains(tokens[0]),
-            tokens[1].hasPrefix("/"), !tokens[1].hasPrefix("//"),
-            let url = URLComponents(string: String(tokens[1])), url.fragment == nil
-        else {
-            viewer.finish("400 Bad Request")
-            return
+        do {
+            let parsed = try RelayRequest(request, currentChannelID: state.withLock { $0.currentChannelID })
+            viewer.play(parsed.upstreamRequest(to: source(parsed.channelID)), channelID: parsed.channelID)
+        } catch {
+            viewer.finish(error.rawValue)
         }
-        if url.path == "/clients", tokens[0] == "GET" {
-            viewer.finish(hasActiveViewers ? "200 OK" : "204 No Content")
-            return
-        }
-        let id = url.query == nil ? currentChannelID : url.queryItems?.first { $0.name == "id" }?.value
-        guard url.path == "/live", let id, Channel.isValidID(id) else {
-            viewer.finish("404 Not Found")
-            return
-        }
-        if tokens[0] == "GET" { currentChannelID = id }
-        var upstream = URLRequest(url: source(id), timeoutInterval: 60)
-        upstream.httpMethod = String(tokens[0])
-        upstream.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if let line = lines.first(where: { $0.lowercased().hasPrefix("range:") }) {
-            let value = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-            if value.wholeMatch(of: /bytes=([0-9]+-[0-9]*|-[0-9]+)/) != nil {
-                upstream.setValue(value, forHTTPHeaderField: "Range")
-            }
-        }
-        viewer.play(upstream)
     }
 
+    // NWConnection, the timer and the serial URLSession delegate all use the same queue.
+    // Never read or mutate a Viewer's fields outside that queue.
     private final class Viewer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let client: NWConnection
         private let queue: DispatchQueue
         private weak var relay: LiveRelay?
         private var header = Data()
         private var request: URLRequest?
+        private var channelID: String?
         private var session: URLSession?
         private var task: URLSessionDataTask?
         private var retries = 0
@@ -113,7 +118,7 @@ final class LiveRelay: @unchecked Sendable {
                 guard let self else { return }
                 if self.isLive && !self.isPaused { self.task?.cancel() } else { self.close() }
             }
-            timeout.schedule(deadline: .now() + 5)
+            timeout.schedule(deadline: .now() + Limits.headerTimeout)
             timeout.activate()
             client.stateUpdateHandler = { [weak self] state in
                 if case .failed = state { self?.close() }
@@ -130,7 +135,7 @@ final class LiveRelay: @unchecked Sendable {
                     return
                 }
                 header.append(data)
-                guard header.count <= 16384 else {
+                guard header.count <= Limits.headerBytes else {
                     finish("431 Request Header Fields Too Large")
                     return
                 }
@@ -145,7 +150,8 @@ final class LiveRelay: @unchecked Sendable {
             }
         }
 
-        func play(_ upstream: URLRequest) {
+        func play(_ upstream: URLRequest, channelID: String) {
+            self.channelID = channelID
             request = upstream
             let callbacks = OperationQueue()
             callbacks.maxConcurrentOperationCount = 1
@@ -178,14 +184,17 @@ final class LiveRelay: @unchecked Sendable {
             _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
             completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
         ) {
-            guard !isClosed, let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            guard !isClosed, let http = response as? HTTPURLResponse, http.isSuccessful else {
                 completionHandler(.cancel)
                 return
             }
             isLive = request?.httpMethod == "GET" && http.expectedContentLength < 0 && http.statusCode != 206
-            packetSize = isLive && http.mimeType?.lowercased() == "video/mp2t" ? 188 : 1
+            packetSize = isLive && http.mimeType?.lowercased() == "video/mp2t" ? Limits.transportPacketBytes : 1
             connectedAt = .now
             if !hasSentHeader {
+                if request?.httpMethod == "GET", let channelID {
+                    relay?.state.withLock { $0.currentChannelID = channelID }
+                }
                 var fields = ""
                 for key in ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"] {
                     if let value = http.value(forHTTPHeaderField: key), !value.contains(where: { $0.isNewline }) {
@@ -195,14 +204,14 @@ final class LiveRelay: @unchecked Sendable {
                 let status = http.statusCode == 206 ? "206 Partial Content" : "\(http.statusCode) OK"
                 sendHeader(status, fields)
             }
-            if isLive { timeout.schedule(deadline: .now() + 12) }
+            if isLive { timeout.schedule(deadline: .now() + Limits.stallTimeout) }
             completionHandler(.allow)
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard !isClosed else { return }
-            if isLive && !isPaused { timeout.schedule(deadline: .now() + 12) }
-            if connectedAt.duration(to: .now) > .seconds(10) { retries = 0 }
+            if isLive && !isPaused { timeout.schedule(deadline: .now() + Limits.stallTimeout) }
+            if connectedAt.duration(to: .now) > Limits.stableStream { retries = 0 }
             // Do not splice a partial TS packet onto the next upstream connection.
             var bytes = remainder
             bytes.append(data)
@@ -212,10 +221,10 @@ final class LiveRelay: @unchecked Sendable {
             guard !bytes.isEmpty else { return }
             let size = bytes.count
             queuedBytes += size
-            if queuedBytes >= 512 * 1024 && !isPaused {
+            if queuedBytes >= Limits.pauseBytes && !isPaused {
                 isPaused = true
                 dataTask.suspend()
-                timeout.schedule(deadline: .now() + 30)
+                timeout.schedule(deadline: .now() + Limits.slowClientTimeout)
             }
             client.send(
                 content: bytes,
@@ -226,9 +235,9 @@ final class LiveRelay: @unchecked Sendable {
                         return
                     }
                     queuedBytes -= size
-                    if isPaused && queuedBytes < 128 * 1024 {
+                    if isPaused && queuedBytes < Limits.resumeBytes {
                         isPaused = false
-                        timeout.schedule(deadline: isLive ? .now() + 12 : .distantFuture)
+                        timeout.schedule(deadline: isLive ? .now() + Limits.stallTimeout : .distantFuture)
                         task?.resume()
                     }
                 })
@@ -238,16 +247,16 @@ final class LiveRelay: @unchecked Sendable {
             guard !isClosed else { return }
             timeout.schedule(deadline: .distantFuture)
             if hasSentHeader && !isLive
-                && (task.response as? HTTPURLResponse).map({ (200...299).contains($0.statusCode) }) == true
+                && (task.response as? HTTPURLResponse)?.isSuccessful == true
             {
                 finish()
                 return
             }
-            guard retries < 6 else {
+            guard retries < Limits.retryDelays.count else {
                 finish("503 Service Unavailable")
                 return
             }
-            let delay = 1 << min(retries, 3)
+            let delay = Limits.retryDelays[retries]
             retries += 1
             queue.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in self?.connect() }
         }
@@ -276,7 +285,7 @@ final class LiveRelay: @unchecked Sendable {
             task?.cancel()
             session?.invalidateAndCancel()
             client.cancel()
-            relay?.viewers.removeValue(forKey: ObjectIdentifier(self))
+            _ = relay?.state.withLock { $0.viewers.removeValue(forKey: ObjectIdentifier(self)) }
         }
     }
 }

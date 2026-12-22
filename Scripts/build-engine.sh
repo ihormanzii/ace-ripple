@@ -11,6 +11,8 @@ fi
 test "$(git -C "$src" rev-parse HEAD)" = "$rev"
 test -z "$(git -C "$src" status --porcelain)"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/builds/target"}
+# Keep local paths out of panic messages and embedded source locations.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home/build"
 (cd "$src" && cargo build --locked --release -p ace-engine --bin outpace --target aarch64-apple-darwin)
 cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/outpace" builds/engine/outpace-bin
 lipo -verify_arch arm64 builds/engine/outpace-bin

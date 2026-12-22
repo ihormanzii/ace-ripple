@@ -76,7 +76,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
     with socket.socket() as sock:
         sock.bind((host, 0))
         port = sock.getsockname()[1]
-    source = f"http://{host}:{server.server_port}/{{id}}"
+    source = f"http://{host}:{server.server_port}"
     relay = subprocess.Popen(["builds/relay-test", str(port), source], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def viewer_state():
@@ -88,7 +88,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
     try:
         for _ in range(100):
             try:
-                assert request("/clients").status == 204
+                assert request("/clients").status == 404
                 break
             except ConnectionRefusedError:
                 time.sleep(.05)
@@ -121,15 +121,16 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
             time.sleep(.02)
         assert viewer_state() == b"idle"
         print("PASS TV stays active after Mac disconnects, idle after both leave")
+        assert request(channel(a)).read() == a.encode()
         failed = request(channel(fail))
         assert failed.status == 503 and calls[fail] == 7
+        assert request("/live").read() == a.encode()
         print("PASS six retries then 503")
         video = request(channel(retry))
         assert video.read(188) == packet
         assert viewer_state() == b"active"
-        assert request("/clients").status == 200
         assert video.read() == packet and calls[retry] == 3
-        assert request("/clients").status == 204
+        assert request("/clients").status == 404
         assert viewer_state() == b"idle"
         print("PASS stalled source, incomplete TS packet, retry, client count")
     finally:

@@ -16,6 +16,6 @@ Please avoid disclosing vulnerabilities in public issues.
 
 - P2P streaming exposes your IP address to other peers.
 - In 1.1.3 and later, the Outpace API listens only on `127.0.0.1:6878`. Earlier versions exposed it to the network.
-- The TV relay on port `6888` remains accessible without authentication while the engine is running.
+- The TV relay on port `6888` lets anyone with network access watch or change the stream without authentication while the engine is running.
 - Use Ace Ripple on trusted networks only.
 - Avoid exposing these ports to the internet.

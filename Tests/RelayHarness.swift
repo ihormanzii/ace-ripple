@@ -3,10 +3,11 @@ import Foundation
 @main
 struct RelayHarness {
     static func main() throws {
-        let port = UInt16(CommandLine.arguments[1])!
-        let target = CommandLine.arguments[2]
+        guard CommandLine.arguments.count == 3, let port = UInt16(CommandLine.arguments[1]),
+            let target = URL(string: CommandLine.arguments[2]), target.host == "127.0.0.1"
+        else { throw URLError(.badURL) }
         let relay = try LiveRelay(port: port, loopback: true) { id in
-            URL(string: target.replacingOccurrences(of: "{id}", with: id))!
+            target.appending(component: id)
         }
         Task.detached {
             while readLine() != nil {
