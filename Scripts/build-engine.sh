@@ -15,6 +15,6 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$PWD/builds/target"}
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home/build"
 (cd "$src" && cargo build --locked --release -p ace-engine --bin outpace --target aarch64-apple-darwin)
 cp "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/outpace" builds/engine/outpace-bin
-lipo -verify_arch arm64 builds/engine/outpace-bin
+lipo builds/engine/outpace-bin -verify_arch arm64
 cp "$src/LICENSE" builds/engine/licenses/
 git -C "$src" archive --prefix="outpace-$version/" --format=tar.gz HEAD > builds/engine/licenses/source.tar.gz
