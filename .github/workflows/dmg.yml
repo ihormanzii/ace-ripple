@@ -3,16 +3,18 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 permissions:
   contents: read
 
 jobs:
   macos:
+    if: github.event.deleted != true
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -30,3 +32,24 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    needs: macos
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify DMG and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name Ace-Ripple-arm64
+          version="${GITHUB_REF_NAME#v}"
+          dmg="Ace-Ripple-$version-arm64.dmg"
+          test -f "$dmg" || { echo "::error::Tag does not match the built app version"; exit 1; }
+          sha256sum "$dmg" | diff -u SHA256SUMS -
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Ace Ripple $version" "$dmg" SHA256SUMS
