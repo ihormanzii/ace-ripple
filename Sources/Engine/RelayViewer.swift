@@ -9,10 +9,9 @@ extension LiveRelay {
         private let queue: DispatchQueue
         private weak var relay: LiveRelay?
         private var header = Data()
-        private var request: URLRequest?
         private var stream: RelayRequest?
         private(set) var order = 0
-        var activeID: String? { hasSentHeader && isStreaming ? stream?.channelID : nil }
+        var activeID: String? { hasSentHeader ? stream?.channelID : nil }
         var isLocal: Bool { client.currentPath?.usesInterfaceType(.loopback) == true }
         private var session: URLSession?
         private var task: URLSessionDataTask?
@@ -26,7 +25,7 @@ extension LiveRelay {
         private var connectedAt = ContinuousClock.now
         private var isClosed = false
         private let timeout: DispatchSourceTimer
-        var isStreaming: Bool { request?.httpMethod == "GET" && !isClosed }
+        var isStreaming: Bool { stream?.isGET == true && !isClosed }
 
         init(_ client: NWConnection, queue: DispatchQueue, relay: LiveRelay) {
             self.client = client
@@ -52,7 +51,7 @@ extension LiveRelay {
         private func receive() {
             client.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, end, error in
                 guard let self, !isClosed else { return }
-                guard error == nil, !end, request == nil, let data else {
+                guard error == nil, !end, stream == nil, !hasSentHeader, let data else {
                     close()
                     return
                 }
@@ -64,18 +63,18 @@ extension LiveRelay {
                 if let boundary = header.range(of: Data("\r\n\r\n".utf8)) {
                     timeout.schedule(deadline: .distantFuture)
                     let text = String(decoding: header[..<boundary.lowerBound], as: UTF8.self)
+                    header.removeAll()
                     relay?.route(self, request: text)
-                    if request != nil && !isClosed { receive() }  // Detect a player disconnect even during backoff.
+                    if stream != nil && !isClosed { receive() }  // Detect a player disconnect even during backoff.
                 } else {
                     receive()
                 }
             }
         }
 
-        func play(_ stream: RelayRequest, source: URL, order: Int) {
+        func play(_ stream: RelayRequest, order: Int) {
             self.stream = stream
             self.order = order
-            request = stream.upstreamRequest(to: source)
             let callbacks = OperationQueue()
             callbacks.maxConcurrentOperationCount = 1
             callbacks.underlyingQueue = queue
@@ -92,7 +91,8 @@ extension LiveRelay {
         }
 
         private func connect() {
-            guard !isClosed, let request, let session else { return }
+            guard !isClosed, let stream, let relay, let session else { return }
+            let request = stream.upstreamRequest(to: relay.source(stream.channelID))
             remainder.removeAll(keepingCapacity: true)
             isLive = false
             isPaused = false
@@ -115,7 +115,7 @@ extension LiveRelay {
                 completionHandler(.cancel)
                 return
             }
-            isLive = request?.httpMethod == "GET" && http.expectedContentLength < 0 && http.statusCode != 206
+            isLive = isStreaming && http.expectedContentLength < 0 && http.statusCode != 206
             packetSize = isLive && http.mimeType?.lowercased() == "video/mp2t" ? Limits.transportPacketBytes : 1
             connectedAt = .now
             if !hasSentHeader {
@@ -199,7 +199,10 @@ extension LiveRelay {
         }
 
         func finish(_ status: String = "200 OK") {
-            if !hasSentHeader { sendHeader(status) }
+            if !hasSentHeader {
+                stream = nil
+                sendHeader(status)
+            }
             client.send(
                 content: nil, contentContext: .finalMessage, isComplete: true,
                 completion: .contentProcessed { [weak self] _ in self?.close() })

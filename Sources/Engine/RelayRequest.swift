@@ -8,7 +8,9 @@ struct RelayRequest {
         case notFound = "404 Not Found"
     }
 
-    let selectsChannel: Bool
+    var selectsChannel: Bool { isGET && hasExplicitID }
+    var isGET: Bool { method == "GET" }
+    private let hasExplicitID: Bool
     let method: String
     let channelID: String
     let range: String?
@@ -24,7 +26,7 @@ struct RelayRequest {
         let id = url.query == nil ? currentChannelID : url.queryItems?.first { $0.name == "id" }?.value
         guard url.path == Channel.livePath, let id, Channel.isValidID(id) else { throw .notFound }
         method = String(tokens[0])
-        selectsChannel = method == "GET" && url.query != nil
+        hasExplicitID = url.query != nil
         channelID = id.lowercased()
         let value = lines.dropFirst().first { $0.lowercased().hasPrefix("range:") }?
             .dropFirst(6).trimmingCharacters(in: .whitespaces)

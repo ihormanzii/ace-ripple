@@ -140,6 +140,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         tv = request(channel(remote))
         assert mac.read(len(chunk)) == tv.read(len(chunk)) == chunk
         assert viewer_state(local) == local.encode()
+        assert viewer_state(a) == remote.encode(), "newest stream wins when local player is absent"
         finish[local].set()
         assert mac.read() == b"y"
         for _ in range(50):
@@ -153,6 +154,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert request(channel(a)).read() == a.encode()
         failed = request(channel(fail))
         assert failed.status == 503 and calls[fail] == 7
+        assert viewer_state(a) == b"none"
         assert request("/live").read() == a.encode()
         print("PASS six retries then 503")
         video = request(channel(retry))

@@ -33,7 +33,7 @@ final class LiveRelay: Sendable {
     private let listener: NWListener
     private let state = Mutex(State())
     private let listenerState = Mutex<NWListener.State>(.setup)
-    private let source: @Sendable (String) -> URL
+    let source: @Sendable (String) -> URL
     var readiness: NWListener.State { listenerState.withLock { $0 } }
 
     init(port: UInt16 = Channel.relayPort, loopback: Bool = false, source: @escaping @Sendable (String) -> URL) throws {
@@ -66,11 +66,20 @@ final class LiveRelay: Sendable {
         await withCheckedContinuation { result in
             queue.async {
                 let snapshot = self.state.withLock { state in
-                    let viewers = state.viewers.values.filter { $0.isStreaming }
-                    let active = viewers.filter { $0.activeID != nil }
-                    let local = active.first { $0.isLocal && $0.activeID == localID }
-                    let newest = active.max { $0.order < $1.order }
-                    return RelaySnapshot(hasViewers: !viewers.isEmpty, channelID: (local ?? newest)?.activeID)
+                    var snapshot = RelaySnapshot()
+                    var newestOrder = 0
+                    for viewer in state.viewers.values where viewer.isStreaming {
+                        snapshot.hasViewers = true
+                        guard let id = viewer.activeID else { continue }
+                        if id == localID && viewer.isLocal {
+                            return RelaySnapshot(hasViewers: true, channelID: id)
+                        }
+                        if viewer.order > newestOrder {
+                            newestOrder = viewer.order
+                            snapshot.channelID = id
+                        }
+                    }
+                    return snapshot
                 }
                 result.resume(returning: snapshot)
             }
@@ -90,12 +99,12 @@ final class LiveRelay: Sendable {
 
     func route(_ viewer: Viewer, request: String) {
         do {
-            let parsed = try RelayRequest(request, currentChannelID: state.withLock { $0.currentChannelID })
-            let order = state.withLock {
+            let (currentID, order) = state.withLock {
                 $0.nextOrder += 1
-                return $0.nextOrder
+                return ($0.currentChannelID, $0.nextOrder)
             }
-            viewer.play(parsed, source: source(parsed.channelID), order: order)
+            let parsed = try RelayRequest(request, currentChannelID: currentID)
+            viewer.play(parsed, order: order)
         } catch {
             viewer.finish(error.rawValue)
         }
