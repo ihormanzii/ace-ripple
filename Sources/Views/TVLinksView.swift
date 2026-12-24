@@ -20,11 +20,12 @@ struct TVLinksView: View {
                     Text("Connect to Wi-Fi or Ethernet, then reopen this section.")
                 }
                 let host = address.isEmpty ? "MAC-IP" : address
-                link("Current stream", Channel.tvLink(host: host), enabled: !address.isEmpty)
-                link(
-                    "Specific channel",
-                    Channel.tvLink(host: host, channel: channel)
-                        + (channel == nil ? "?id=CONTENT_ID" : ""), enabled: !address.isEmpty && channel != nil)
+                if let server = URL(string: "http://\(host):\(Channel.relayPort)") {
+                    link("Current stream", Channel.liveURL(on: server), enabled: !address.isEmpty)
+                    link(
+                        "Specific channel", Channel.liveURL(on: server, id: channel?.id ?? "CONTENT_ID"),
+                        enabled: !address.isEmpty && channel != nil)
+                }
                 Text(
                     verbatim:
                         "To switch channels, replace the ID with 40 hex characters. The Outpace API on port \(Channel.enginePort) is Mac-only."
@@ -35,24 +36,26 @@ struct TVLinksView: View {
         } label: {
             Label("Watch on TV", systemImage: "tv")
         }
-        .onChange(of: expanded) { _, open in if open { refresh() } }
-        .onAppear { if expanded { refresh() } }
+        .onChange(of: expanded, initial: true) { _, open in
+            if open { refresh() }
+        }
     }
 
-    private func link(_ title: String, _ url: String, enabled: Bool) -> some View {
+    private func link(_ title: String, _ url: URL, enabled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(title).bold()
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(url, forType: .string)
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.link).help("Copy \(title.lowercased()) link").disabled(!enabled)
             }
-            Text(verbatim: url).monospaced().fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(verbatim: url.absoluteString).monospaced().fixedSize(horizontal: false, vertical: true).textSelection(
+                .enabled)
         }
     }
 

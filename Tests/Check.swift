@@ -35,11 +35,20 @@ struct CoreTests {
     }
 
     @Test func tvLinks() throws {
-        let host = "192.168.1.20"
+        let server = try #require(URL(string: "http://192.168.1.20:6888"))
         let id = String(repeating: "a", count: 40)
         let channel = try #require(Channel(id))
-        #expect(Channel.tvLink(host: host) == "http://192.168.1.20:6888/live")
-        #expect(Channel.tvLink(host: host, channel: channel) == "http://192.168.1.20:6888/live?id=\(id)")
+        #expect(Channel.liveURL(on: server).absoluteString == "http://192.168.1.20:6888/live")
+        #expect(Channel.liveURL(on: server, id: channel.id).absoluteString == "http://192.168.1.20:6888/live?id=\(id)")
+    }
+
+    @Test func localAndTVLinksUseTheSameRoute() throws {
+        let channel = try #require(Channel(String(repeating: "d", count: 40)))
+        let server = try #require(URL(string: "http://192.168.1.20:6888"))
+        let tv = Channel.liveURL(on: server, id: channel.id)
+        #expect(tv.path == channel.playbackURL.path)
+        #expect(tv.query == channel.playbackURL.query)
+        #expect(Channel.liveURL(on: server, id: "CONTENT_ID").query == "id=CONTENT_ID")
     }
 
     @Test func checkChannels() throws {

@@ -8,9 +8,7 @@ enum Preferences {
     static let statisticsKey = "statistics"
     static let defaultBuffer = 6
     static let defaultIdle = 90
-    static let idleOptions: [(seconds: Int, label: String)] = [
-        (30, "30 seconds"), (defaultIdle, "\(defaultIdle) seconds"), (300, "5 minutes"), (0, "Never"),
-    ]
+    static let idleOptions = [30, defaultIdle, 300, 0]
     static let defaultStatistics = true
     static let bufferRange = 2...30
 
@@ -20,7 +18,7 @@ enum Preferences {
     }
     static var idleSeconds: Int {
         guard let value = UserDefaults.standard.object(forKey: idleKey) as? Int,
-            idleOptions.contains(where: { $0.seconds == value })
+            idleOptions.contains(value)
         else { return defaultIdle }
         return value
     }

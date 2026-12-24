@@ -10,8 +10,12 @@ struct PreferencesView: View {
         Form {
             Stepper("Startup buffer · \(bufferSeconds) s", value: $bufferSeconds, in: Preferences.bufferRange)
             Picker("Stop after last viewer", selection: $idleSeconds) {
-                ForEach(Preferences.idleOptions, id: \.seconds) { option in
-                    Text(option.label).tag(option.seconds)
+                ForEach(Preferences.idleOptions, id: \.self) { seconds in
+                    Text(
+                        seconds == 0
+                            ? "Never"
+                            : Duration.seconds(seconds).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+                    ).tag(seconds)
                 }
             }
             Toggle("Show stream statistics", isOn: $showsStatistics)

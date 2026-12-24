@@ -29,14 +29,13 @@ struct Channel {
         value.wholeMatch(of: /[a-fA-F0-9]{40}/) != nil
     }
 
-    static func tvLink(host: String, channel: Channel? = nil) -> String {
-        let base = "http://\(host):\(relayPort)\(livePath)"
-        return base + (channel.map { "?id=\($0.id)" } ?? "")
+    static func liveURL(on server: URL, id: String? = nil) -> URL {
+        let live = server.appending(path: livePath)
+        guard let id else { return live }
+        return live.appending(queryItems: [URLQueryItem(name: "id", value: id)])
     }
 
-    var playbackURL: URL {
-        Self.relayURL.appending(path: Self.livePath).appending(queryItems: [URLQueryItem(name: "id", value: id)])
-    }
+    var playbackURL: URL { Self.liveURL(on: Self.relayURL, id: id) }
 
     static func streamURL(for id: String) -> URL {
         engineURL.appending(path: "streams/ace").appending(component: id)

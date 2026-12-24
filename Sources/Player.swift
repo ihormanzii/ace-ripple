@@ -16,12 +16,13 @@ final class Player {
     }
 
     var url: URL? {
-        // Keep 1.0 preferences and auto-detect a player only before the first choice.
-        for player in Self.knownPlayers where selection.isEmpty || selection == player.name {
-            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.id)
-            if app != nil || !selection.isEmpty { return app }
+        // Legacy preferences store a player name. New choices store the app path.
+        if !selection.hasPrefix("/") {
+            for player in Self.knownPlayers where selection.isEmpty || selection == player.name {
+                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.id) { return app }
+            }
+            return nil
         }
-        guard !selection.isEmpty else { return nil }
         let saved = URL(filePath: selection, directoryHint: .isDirectory)
         return Self.isValidPlayer(saved) ? saved : nil
     }
