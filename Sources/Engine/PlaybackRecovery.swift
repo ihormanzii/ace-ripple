@@ -14,21 +14,25 @@ struct RecoveryState {
 
     mutating func pathChanged(isOnline: Bool, now: Duration) {
         self.isOnline = isOnline
-        resetAfterChange(now)
+        if wasConnected { recoveryStart = now }
     }
 
     mutating func sleepChanged(isSleeping: Bool, now: Duration) {
         self.isSleeping = isSleeping
-        resetAfterChange(now)
-    }
-
-    private mutating func resetAfterChange(_ now: Duration) {
         idleSince = nil
         if wasConnected { recoveryStart = now }
     }
 
     mutating func probe(hasViewers: Bool, now: Duration, idleSeconds: Int) -> Action {
-        if isSleeping || !isOnline { return .wait }
+        if isSleeping { return .wait }
+        // Network changes may delay a reopen, but must not restart the idle timer.
+        if hasViewers || idleSeconds == 0 {
+            idleSince = nil
+        } else {
+            idleSince = idleSince ?? now
+            if let idleSince, now - idleSince >= .seconds(idleSeconds) { return .stop }
+        }
+        guard isOnline else { return .wait }
         if let start = recoveryStart {
             // Give the existing connection time to recover before reopening the player.
             guard now - start >= Self.wakeGrace else { return .wait }
@@ -41,12 +45,6 @@ struct RecoveryState {
             recoveryStart = nil
         }
         wasConnected = hasViewers
-        guard idleSeconds > 0, !hasViewers else {
-            idleSince = nil
-            return .wait
-        }
-        if let start = idleSince, now - start >= .seconds(idleSeconds) { return .stop }
-        idleSince = idleSince ?? now
         return .wait
     }
 }

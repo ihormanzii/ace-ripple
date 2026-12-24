@@ -126,6 +126,25 @@ struct PlaybackTests {
         #expect(history.recentIDs == [channel.id])
     }
 
+    @Test(arguments: [true, false])
+    func playerFailureRespectsExistingViewers(watching: Bool) async throws {
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tvID = String(repeating: "b", count: 40)
+        engine.viewers = RelaySnapshot(hasViewers: watching, channelID: watching ? tvID : nil)
+        var alerts = 0
+        let playback = Playback(
+            engine: engine, player: player, history: history,
+            openPlayer: { _, _ in throw URLError(.cannotOpenFile) },
+            showAlert: { _, _ in alerts += 1 })
+        defer { playback.stop() }
+        playback.play(channel)
+        try await waitUntil { !playback.isStarting }
+        #expect(alerts == 1)
+        #expect(engine.stops == (watching ? 0 : 1))
+        #expect(playback.currentChannel?.id == (watching ? tvID : nil))
+        #expect(history.recentIDs.isEmpty)
+    }
+
     private func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
         while !condition() && ContinuousClock.now < deadline {

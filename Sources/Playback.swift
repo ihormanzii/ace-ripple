@@ -16,6 +16,7 @@ final class Playback {
     let engine: any PlaybackEngine
     let player: Player
     let history: PlaybackHistory
+    private let showAlert: @MainActor (String, String) -> Void
     private let openPlayer: @MainActor (URL, URL) async throws -> Void
     private var monitor: PlaybackRecovery?
     private var pending: (channel: Channel, playerURL: URL)?
@@ -30,11 +31,13 @@ final class Playback {
             _ = try await NSWorkspace.shared.open(
                 [url], withApplicationAt: player,
                 configuration: NSWorkspace.OpenConfiguration())
-        }
+        },
+        showAlert: @escaping @MainActor (String, String) -> Void = Playback.presentAlert
     ) {
         self.engine = engine
         self.player = player
         self.history = history
+        self.showAlert = showAlert
         self.openPlayer = openPlayer
     }
 
@@ -85,7 +88,16 @@ final class Playback {
         do {
             try await openPlayer(next.channel.playbackURL, next.playerURL)
         } catch {
-            if pending == nil { throw error }
+            guard !Task.isCancelled, pending == nil else { return }
+            let localID = currentChannel?.id ?? next.channel.id
+            let snapshot = await engine.snapshot(localID: localID)
+            guard !Task.isCancelled, pending == nil else { return }
+            guard snapshot.hasViewers else { throw error }
+            // Keep the relay and idle monitoring alive without retrying the failed player.
+            let active = snapshot.channelID.flatMap(Channel.init) ?? currentChannel ?? next.channel
+            currentChannel = active
+            monitorPlayback(active, playerURL: nil)
+            showAlert("Could not open player", error.localizedDescription)
             return
         }
         guard !Task.isCancelled else { return }
@@ -94,7 +106,7 @@ final class Playback {
         monitorPlayback(next.channel, playerURL: next.playerURL)
     }
 
-    private func monitorPlayback(_ channel: Channel, playerURL: URL) {
+    private func monitorPlayback(_ channel: Channel, playerURL: URL?) {
         let recovery = PlaybackRecovery()
         monitor = recovery
         recovery.startMonitoring(engine: engine, localID: channel.id) { [weak self] action, snapshot in
@@ -103,8 +115,8 @@ final class Playback {
                 currentChannel = active
             }
             guard action != .wait else { return }
-            if action == .reopen && currentChannel?.id == channel.id
-                && NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
+            if action == .reopen, let playerURL, currentChannel?.id == channel.id,
+                NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
             {
                 enqueue(channel, playerURL: playerURL)
             } else {
@@ -113,7 +125,7 @@ final class Playback {
         }
     }
 
-    private func showAlert(_ title: String, _ message: String) {
+    private static func presentAlert(_ title: String, _ message: String) {
         let dialog = NSAlert()
         dialog.messageText = title
         dialog.informativeText = message

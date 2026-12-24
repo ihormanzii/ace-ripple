@@ -66,6 +66,30 @@ struct CoreTests {
         #expect(missing.bufferMilliseconds == nil)
     }
 
+    @Test func offlineIdleTimerSurvivesPathChanges() {
+        var state = RecoveryState()
+        func probe(_ seconds: Int, viewers: Bool = false) -> RecoveryState.Action {
+            state.probe(hasViewers: viewers, now: .seconds(seconds), idleSeconds: 90)
+        }
+        #expect(probe(0, viewers: true) == .wait)
+        #expect(probe(3) == .wait)
+        state.pathChanged(isOnline: false, now: .seconds(10))
+        state.pathChanged(isOnline: false, now: .seconds(80))
+        #expect(probe(92) == .wait)
+        #expect(probe(93) == .stop)
+    }
+
+    @Test func offlineViewerAndNeverPreventAutoStop() {
+        var state = RecoveryState()
+        state.pathChanged(isOnline: false, now: .zero)
+        for time in [0, 600] {
+            #expect(state.probe(hasViewers: true, now: .seconds(time), idleSeconds: 90) == .wait)
+        }
+        for time in [601, 1200] {
+            #expect(state.probe(hasViewers: false, now: .seconds(time), idleSeconds: 0) == .wait)
+        }
+    }
+
     @Test func checkRecovery() {
         var state = RecoveryState()
         func check(_ seconds: Int, _ hasViewers: Bool, _ expected: RecoveryState.Action = .wait) {
@@ -74,7 +98,7 @@ struct CoreTests {
         }
         state.pathChanged(isOnline: false, now: .zero)
         check(0, false)
-        check(100, false)
+        check(100, false, .stop)
         state = RecoveryState()
         check(0, true)
         state.sleepChanged(isSleeping: true, now: .seconds(1))
@@ -85,7 +109,7 @@ struct CoreTests {
         check(615, false)
         check(620, true)
         state.pathChanged(isOnline: false, now: .seconds(621))
-        check(800, false)
+        check(850, false)
         check(900, false)
         state.pathChanged(isOnline: true, now: .seconds(901))
         check(904, false)
