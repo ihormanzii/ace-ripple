@@ -95,18 +95,17 @@ final class Playback {
             guard snapshot.hasViewers else { throw error }
             // Keep the relay and idle monitoring alive without retrying the failed player.
             let active = snapshot.channelID.flatMap(Channel.init) ?? currentChannel ?? next.channel
-            currentChannel = active
             monitorPlayback(active, playerURL: nil)
             showAlert("Could not open player", error.localizedDescription)
             return
         }
         guard !Task.isCancelled else { return }
-        currentChannel = next.channel
         history.record(next.channel)
-        monitorPlayback(next.channel, playerURL: next.playerURL)
+        if pending == nil { monitorPlayback(next.channel, playerURL: next.playerURL) }
     }
 
     private func monitorPlayback(_ channel: Channel, playerURL: URL?) {
+        currentChannel = channel
         let recovery = PlaybackRecovery()
         monitor = recovery
         recovery.startMonitoring(engine: engine, localID: channel.id) { [weak self] action, snapshot in

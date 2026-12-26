@@ -25,11 +25,12 @@ enum UpdateCheck: Equatable {
         }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let release = try? decoder.decode(Release.self, from: data),
-            release.tagName.wholeMatch(of: /v[0-9]+\.[0-9]+\.[0-9]+/) != nil,
-            installed.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
+        let format = /[0-9]+\.[0-9]+\.[0-9]+/
+        guard let tag = try? decoder.decode(Release.self, from: data).tagName,
+            tag.first == "v", installed.wholeMatch(of: format) != nil
         else { return .failed }
-        let version = String(release.tagName.dropFirst())
+        let version = String(tag.dropFirst())
+        guard version.wholeMatch(of: format) != nil else { return .failed }
         return version.compare(installed, options: .numeric) == .orderedDescending ? .available(version) : .current
     }
 }

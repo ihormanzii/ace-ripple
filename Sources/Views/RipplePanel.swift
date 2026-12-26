@@ -33,16 +33,17 @@ struct RipplePanel: View {
                     Image(systemName: "gearshape")
                 }.buttonStyle(.plain).help("Settings")
             }
+            let canSubmit = !link.isEmpty && !playback.isStarting
             HStack {
                 TextField("Ace Stream link or content ID", text: $link)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit { if !link.isEmpty { submit(link) } }
+                    .onSubmit { if canSubmit { submit() } }
                 Button {
-                    submit(link)
+                    submit()
                 } label: {
                     Image(systemName: "play.fill")
                 }
-                .buttonStyle(.borderedProminent).disabled(link.isEmpty || playback.isStarting)
+                .buttonStyle(.borderedProminent).disabled(!canSubmit)
             }
             Button {
                 playback.play(Channel(NSPasteboard.general.string(forType: .string) ?? ""))
@@ -96,7 +97,7 @@ struct RipplePanel: View {
         }
     }
 
-    private func submit(_ text: String) {
-        if playback.play(Channel(text)) { link = "" }
+    private func submit() {
+        if playback.play(Channel(link)) { link = "" }
     }
 }

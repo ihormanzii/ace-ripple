@@ -31,18 +31,9 @@ final class Outpace {
             throw EngineError.missingEngine
         }
         let seconds = Preferences.bufferSeconds
-        if let process, process.isRunning, let relay, relay.readiness == .ready {
-            // A buffer change or transient API timeout must not disconnect existing viewers.
-            if bufferSeconds == seconds, (try? await OutpaceAPI.version()) == expected {
-                try Task.checkCancellation()
-                return
-            }
-            if await relay.snapshot().hasViewers, process.isRunning {
-                try Task.checkCancellation()
-                return
-            }
-        }
+        let reuse = await canReuse(buffer: seconds, version: expected)
         try Task.checkCancellation()
+        if reuse { return }
         await stop()?.value
         try Task.checkCancellation()
         try await Self.checkPort(Channel.enginePort)
@@ -60,6 +51,14 @@ final class Outpace {
             if relay === listener { await stop()?.value }
             throw error
         }
+    }
+
+    private func canReuse(buffer: Int, version: String) async -> Bool {
+        guard let process, process.isRunning, let relay, relay.readiness == .ready else { return false }
+        // Reconfigure only when no player depends on the running engine.
+        if await relay.snapshot().hasViewers { return process.isRunning }
+        guard bufferSeconds == buffer else { return false }
+        return (try? await OutpaceAPI.version()) == version && process.isRunning
     }
 
     private static func makeProcess(executable: URL, bufferSeconds seconds: Int) throws -> Process {
