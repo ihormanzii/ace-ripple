@@ -5,7 +5,9 @@ import Testing
 
 @MainActor
 struct CoreTests {
-    @Test func checkShutdown() async throws {
+    private let localViewer = RelaySnapshot(hasViewers: true, hasLocalViewer: true)
+
+    @Test func shutdownForcesUnresponsiveChildToExit() async throws {
         let child = Process()
         let ready = Pipe()
         child.executableURL = URL(filePath: "/bin/sh")
@@ -20,7 +22,7 @@ struct CoreTests {
         #expect(!child.isRunning && child.terminationStatus == SIGKILL)
     }
 
-    @Test func checkPlayerSelection() throws {
+    @Test func playerSelectionPersistsAndRejectsInvalidApps() throws {
         let suite = "AceRippleTests-" + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -51,7 +53,7 @@ struct CoreTests {
         #expect(Channel.liveURL(on: server, id: "CONTENT_ID").query == "id=CONTENT_ID")
     }
 
-    @Test func checkChannels() throws {
+    @Test func channelsValidateIDsAndBuildLocalURLs() throws {
         #expect(Channel.engineAddress == "127.0.0.1:6878")
         let id = String(repeating: "a", count: 40)
         for value in [id, " ACESTREAM://\(id.uppercased())\n", "acestream://\(id)/"] {
@@ -66,7 +68,7 @@ struct CoreTests {
         }
     }
 
-    @Test func checkStreamStatistics() throws {
+    @Test func statisticsDecodeOptionalBuffer() throws {
         let decoder = JSONDecoder()
         let data = Data(#"{"bitrate":6200000,"peers":18,"buffer_ms":5800}"#.utf8)
         let sample = try decoder.decode(OutpaceAPI.StreamStatistics.self, from: data)
@@ -79,7 +81,7 @@ struct CoreTests {
         var state = RecoveryState()
         func probe(_ seconds: Int, viewers: Bool = false) -> RecoveryState.Action {
             state.probe(
-                RelaySnapshot(hasViewers: viewers, hasLocalViewer: viewers), now: .seconds(seconds), idleSeconds: 90)
+                viewers ? localViewer : RelaySnapshot(), now: .seconds(seconds), idleSeconds: 90)
         }
         #expect(probe(0, viewers: true) == .wait)
         #expect(probe(3) == .wait)
@@ -93,15 +95,10 @@ struct CoreTests {
         var state = RecoveryState()
         state.pathChanged(isOnline: false, now: .zero)
         for time in [0, 600] {
-            #expect(
-                state.probe(RelaySnapshot(hasViewers: true, hasLocalViewer: true), now: .seconds(time), idleSeconds: 90)
-                    == .wait)
+            #expect(state.probe(localViewer, now: .seconds(time), idleSeconds: 90) == .wait)
         }
         for time in [601, 1200] {
-            #expect(
-                state.probe(
-                    RelaySnapshot(hasViewers: false, hasLocalViewer: false), now: .seconds(time), idleSeconds: 0)
-                    == .wait)
+            #expect(state.probe(RelaySnapshot(), now: .seconds(time), idleSeconds: 0) == .wait)
         }
     }
 
@@ -118,11 +115,11 @@ struct CoreTests {
         #expect(state.probe(empty, now: .seconds(92), idleSeconds: idle) == (idle == 0 ? .wait : .stop))
     }
 
-    @Test func checkRecovery() {
+    @Test func localPlayerRecoveryAfterSleepAndNetworkChanges() {
         var state = RecoveryState()
         func check(_ seconds: Int, _ hasViewers: Bool, _ expected: RecoveryState.Action = .wait) {
             let action = state.probe(
-                RelaySnapshot(hasViewers: hasViewers, hasLocalViewer: hasViewers), now: .seconds(seconds),
+                hasViewers ? localViewer : RelaySnapshot(), now: .seconds(seconds),
                 idleSeconds: 90)
             #expect(action == expected, "Unexpected action at \(seconds)s")
         }
@@ -161,10 +158,7 @@ struct CoreTests {
         check(491, false, .stop)
         state = RecoveryState()
         for time in [0, 600] {
-            #expect(
-                state.probe(
-                    RelaySnapshot(hasViewers: false, hasLocalViewer: false), now: .seconds(time), idleSeconds: 0)
-                    == .wait)
+            #expect(state.probe(RelaySnapshot(), now: .seconds(time), idleSeconds: 0) == .wait)
         }
     }
 }

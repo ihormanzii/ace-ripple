@@ -102,6 +102,12 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert select.select([relay.stdout], [], [], 3)[0], "relay queue did not respond"
         return relay.stdout.readline().strip()
 
+    def wait_for_state(expected, command="status"):
+        deadline = time.monotonic() + 2
+        while (actual := viewer_state(command)) != expected:
+            assert time.monotonic() < deadline, (command, expected, actual)
+            time.sleep(.02)
+
     try:
         for _ in range(100):
             try:
@@ -140,11 +146,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert viewer_state() == b"active"
         release[1].set()
         assert tv.read() == b"y"
-        for _ in range(50):
-            if viewer_state() == b"idle":
-                break
-            time.sleep(.02)
-        assert viewer_state() == b"idle"
+        wait_for_state(b"idle")
         print("PASS TV stays active after Mac disconnects, idle after both leave")
         assert request(channel(a)).read() == a.encode()
         older = http.client.HTTPConnection(host, port, timeout=10)
@@ -163,18 +165,14 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert viewer_state(a) == remote.encode(), "newest stream wins when local player is absent"
         finish[local].set()
         assert mac.read() == b"y"
-        for _ in range(50):
-            if viewer_state(local) == remote.encode():
-                break
-            time.sleep(.02)
-        assert viewer_state(local) == remote.encode()
+        wait_for_state(remote.encode(), local)
         finish[remote].set()
         assert tv.read() == b"y"
         print("PASS independent channels, menu follows TV after Mac disconnects")
         assert request(channel(a)).read() == a.encode()
         failed = request(channel(fail))
         assert failed.status == 503 and calls[fail] == 7
-        assert viewer_state(a) == b"none"
+        wait_for_state(b"none", a)
         assert request("/live").read() == a.encode()
         print("PASS six retries then 503")
         video = request(channel(retry))
@@ -182,7 +180,7 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert viewer_state() == b"active"
         assert video.read() == packet and calls[retry] == 3
         assert request("/clients").status == 404
-        assert viewer_state() == b"idle"
+        wait_for_state(b"idle")
         print("PASS stalled source, incomplete TS packet, retry, client count")
     finally:
         relay.terminate()

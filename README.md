@@ -36,7 +36,7 @@ Ace Ripple is ad hoc signed and hasn't been notarized. See [Apple’s guide](htt
 
 ## Watch on TV
 
-Start playback on your Mac and keep it awake. In **Watch on TV**, choose the Mac IP on your TV’s network if several appear. Open a link in VLC or another network player on the TV.
+Start playback on your Mac and keep it awake. If **Watch on TV** lists several IP addresses, use the Wi-Fi or Ethernet label to pick the IP on the same network as your TV. Open a link in VLC or another network player on the TV.
 
 | TV link | What it opens |
 |---|---|

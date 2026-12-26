@@ -13,7 +13,7 @@ struct RelayRequestTests {
         #expect(request.range == "bytes=2-4")
         let head = try RelayRequest("HEAD /live HTTP/1.1", currentChannelID: current)
         #expect(head.channelID == current)
-        #expect(head.method == "HEAD")
+        #expect(head.upstreamRequest(to: Channel.streamURL(for: current)).httpMethod == "HEAD")
     }
 
     @Test(arguments: ["GET /clients HTTP/1.1", "GET /live?id=bad HTTP/1.1", "GET /live HTTP/1.1"])

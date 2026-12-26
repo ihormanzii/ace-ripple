@@ -8,25 +8,23 @@ struct RelayRequest {
         case notFound = "404 Not Found"
     }
 
-    var selectsChannel: Bool { isGET && hasExplicitID }
-    var isGET: Bool { method == "GET" }
-    private let hasExplicitID: Bool
-    let method: String
+    let isGET: Bool
+    let selectsChannel: Bool
     let channelID: String
     let range: String?
 
     init(_ header: String, currentChannelID: String?) throws(Failure) {
         let lines = header.components(separatedBy: "\r\n")
         let tokens = lines.first?.split(separator: " ") ?? []
-        guard tokens.count == 3, tokens[0] == "GET" || tokens[0] == "HEAD",
+        isGET = tokens.first == "GET"
+        guard tokens.count == 3, isGET || tokens[0] == "HEAD",
             tokens[1].hasPrefix("/"), !tokens[1].hasPrefix("//"),
             let url = URLComponents(string: String(tokens[1])), url.fragment == nil
         else { throw .malformed }
 
         let id = url.query == nil ? currentChannelID : url.queryItems?.first { $0.name == "id" }?.value
         guard url.path == Channel.livePath, let id, Channel.isValidID(id) else { throw .notFound }
-        method = String(tokens[0])
-        hasExplicitID = url.query != nil
+        selectsChannel = isGET && url.query != nil
         channelID = id.lowercased()
         let value = lines.dropFirst().first { $0.lowercased().hasPrefix("range:") }?
             .dropFirst(6).trimmingCharacters(in: .whitespaces)
@@ -35,7 +33,7 @@ struct RelayRequest {
 
     func upstreamRequest(to url: URL) -> URLRequest {
         var request = URLRequest(url: url, timeoutInterval: Self.upstreamTimeout)
-        request.httpMethod = method
+        request.httpMethod = isGET ? "GET" : "HEAD"
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue(range, forHTTPHeaderField: "Range")
         return request
