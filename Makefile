@@ -1,5 +1,4 @@
 APP := builds/Derived/Build/Products/Release/Ace Ripple.app
-OUTPACE_SRC ?= builds/outpace-engine
 SWIFTC := swiftc -swift-version 6 -strict-concurrency=complete -warnings-as-errors
 .PHONY: app test dmg lint format
 
@@ -10,7 +9,8 @@ app:
 	builds/icon
 	iconutil -c icns builds/Ripple.iconset -o builds/Ripple.icns
 	xcodebuild -quiet -project AceRipple.xcodeproj -scheme AceRipple -configuration Release \
-	  -destination 'platform=macOS,arch=arm64' -derivedDataPath builds/Derived CODE_SIGNING_ALLOWED=NO build
+	  -destination 'platform=macOS,arch=arm64' -derivedDataPath builds/Derived CODE_SIGNING_ALLOWED=NO \
+	  OUTPACE_VERSION="$$(cat builds/engine/version)" build
 	ditto builds/engine/licenses "$(APP)/Contents/Resources/Outpace"
 	cp LICENSE builds/Ripple.icns "$(APP)/Contents/Resources/"
 	cp builds/engine/outpace-bin "$(APP)/Contents/MacOS/outpace"

@@ -22,7 +22,7 @@
 
 To open links directly, select **Settings → Make Default for acestream://**.
 
-The built-in [Outpace](https://github.com/outpace-stream/outpace-engine/tree/78caa9eebd847ffad4abe3d7522972e26dc91a3a) engine plays public, unencrypted streams. A Swift relay reconnects after interruptions.
+The built-in [Outpace](https://github.com/outpace-stream/outpace-engine) engine plays public, unencrypted streams. A Swift relay reconnects after interruptions.
 
 > [!IMPORTANT]
 > Use a trusted network. Peers can see your IP. Anyone who can reach port 6888 can watch or change the stream without authentication. Starting with 1.1.3, the engine API on port 6878 is local to your Mac.
@@ -94,7 +94,7 @@ CPU is a percentage of one core over five idle seconds or 200 local version requ
 <details>
 <summary>Build from source</summary>
 
-Install Xcode, Git, Python 3 and rustup. Run `make test && make dmg` to create the DMG and checksum in `dist/`.
+Install Xcode, Git, Python 3 and rustup. Run `make test && make dmg` to create the DMG and checksum in `dist/`. To update Outpace, set `version` in [build-engine.sh](Scripts/build-engine.sh) to the release number without the leading `v`.
 
 </details>
 
