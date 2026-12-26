@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RipplePanel: View {
     let playback: Playback
+    @State private var update = UpdateCheck.idle
     @State private var link = ""
     @AppStorage(Preferences.statisticsKey) private var showsStatistics = Preferences.defaultStatistics
     @Environment(\.openSettings) private var openSettings
@@ -13,12 +14,11 @@ struct RipplePanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("Ace Ripple").font(.headline)
-                        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-                            as? String
-                        {
+                        if let version = UpdateCheck.installedVersion {
                             Text(verbatim: "v\(version)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    updateButton.font(.caption)
                     Text("Current video player: \(playback.player.name ?? "None")")
                         .font(.caption).foregroundStyle(.secondary)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -75,6 +75,25 @@ struct RipplePanel: View {
             }
         }
         .padding(16).frame(width: 330)
+    }
+
+    @ViewBuilder private var updateButton: some View {
+        if case .available(let version) = update {
+            Link("Get v\(version) on GitHub", destination: UpdateCheck.releases.appending(component: "v\(version)"))
+        } else {
+            Button {
+                update = .checking
+                Task { update = await UpdateCheck.check() }
+            } label: {
+                switch update {
+                case .idle, .available: Text("Check for Updates…")
+                case .checking: Text("Checking…")
+                case .current: Text("Up to date · Check again")
+                case .failed: Text("Check failed · Try again")
+                }
+            }
+            .buttonStyle(.link).disabled(update == .checking)
+        }
     }
 
     private func submit(_ text: String) {
