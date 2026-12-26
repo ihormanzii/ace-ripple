@@ -31,11 +31,16 @@ final class Outpace {
             throw EngineError.missingEngine
         }
         let seconds = Preferences.bufferSeconds
-        if let process, process.isRunning, relay?.readiness == .ready, bufferSeconds == seconds,
-            (try? await OutpaceAPI.version()) == expected
-        {
-            try Task.checkCancellation()
-            return
+        if let process, process.isRunning, let relay, relay.readiness == .ready {
+            // A buffer change or transient API timeout must not disconnect existing viewers.
+            if bufferSeconds == seconds, (try? await OutpaceAPI.version()) == expected {
+                try Task.checkCancellation()
+                return
+            }
+            if await relay.snapshot().hasViewers, process.isRunning {
+                try Task.checkCancellation()
+                return
+            }
         }
         try Task.checkCancellation()
         await stop()?.value

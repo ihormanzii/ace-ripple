@@ -114,13 +114,14 @@ final class Playback {
             if let id = snapshot.channelID, currentChannel?.id != id, let active = Channel(id) {
                 currentChannel = active
             }
-            guard action != .wait else { return }
-            if action == .reopen, let playerURL, currentChannel?.id == channel.id,
-                NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
-            {
+            switch action {
+            case .wait: break
+            case .stop: stop()
+            case .reopen:
+                guard let playerURL, currentChannel?.id == channel.id,
+                    NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == playerURL })
+                else { return }
                 enqueue(channel, playerURL: playerURL)
-            } else {
-                stop()
             }
         }
     }

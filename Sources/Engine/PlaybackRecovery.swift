@@ -6,7 +6,7 @@ struct RecoveryState {
     enum Action { case wait, reopen, stop }
     private static let wakeGrace: Duration = .seconds(4)
     private static let reconnectDelay: Duration = .seconds(10)
-    private var wasConnected = false
+    private var hadLocalViewer = false
     private var idleSince: Duration?
     private var recoveryStart: Duration?
     private var isSleeping = false
@@ -14,19 +14,19 @@ struct RecoveryState {
 
     mutating func pathChanged(isOnline: Bool, now: Duration) {
         self.isOnline = isOnline
-        if wasConnected { recoveryStart = now }
+        if hadLocalViewer { recoveryStart = now }
     }
 
     mutating func sleepChanged(isSleeping: Bool, now: Duration) {
         self.isSleeping = isSleeping
         idleSince = nil
-        if wasConnected { recoveryStart = now }
+        if hadLocalViewer { recoveryStart = now }
     }
 
-    mutating func probe(hasViewers: Bool, now: Duration, idleSeconds: Int) -> Action {
+    mutating func probe(_ snapshot: RelaySnapshot, now: Duration, idleSeconds: Int) -> Action {
         if isSleeping { return .wait }
         // Network changes may delay a reopen, but must not restart the idle timer.
-        if hasViewers || idleSeconds == 0 {
+        if snapshot.hasViewers || idleSeconds == 0 {
             idleSince = nil
         } else {
             idleSince = idleSince ?? now
@@ -36,15 +36,15 @@ struct RecoveryState {
         if let start = recoveryStart {
             // Give the existing connection time to recover before reopening the player.
             guard now - start >= Self.wakeGrace else { return .wait }
-            if !hasViewers {
+            if !snapshot.hasViewers {
                 guard now - start >= Self.reconnectDelay else { return .wait }
                 recoveryStart = nil
-                wasConnected = false
+                hadLocalViewer = false
                 return .reopen
             }
             recoveryStart = nil
         }
-        wasConnected = hasViewers
+        hadLocalViewer = snapshot.hasLocalViewer
         return .wait
     }
 }
@@ -88,9 +88,9 @@ final class PlaybackRecovery {
                 let snapshot = await engine.snapshot(localID: localID)
                 guard let self, !Task.isCancelled else { return }
                 let action = state.probe(
-                    hasViewers: snapshot.hasViewers, now: now, idleSeconds: Preferences.idleSeconds)
+                    snapshot, now: now, idleSeconds: Preferences.idleSeconds)
                 onUpdate(action, snapshot)
-                if action != .wait { return }
+                if action == .stop { return }
                 do { try await Task.sleep(for: Self.pollInterval) } catch { return }
             }
         }

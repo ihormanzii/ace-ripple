@@ -4,6 +4,7 @@ import Synchronization
 
 struct RelaySnapshot: Sendable {
     var hasViewers = false
+    var hasLocalViewer = false
     var channelID: String?
 }
 
@@ -62,7 +63,7 @@ final class LiveRelay: Sendable {
         listener.start(queue: queue)
     }
 
-    func snapshot(localID: String) async -> RelaySnapshot {
+    func snapshot(localID: String? = nil) async -> RelaySnapshot {
         await withCheckedContinuation { result in
             queue.async {
                 let snapshot = self.state.withLock { state in
@@ -72,7 +73,7 @@ final class LiveRelay: Sendable {
                         snapshot.hasViewers = true
                         guard let id = viewer.activeID else { continue }
                         if id == localID && viewer.isLocal {
-                            return RelaySnapshot(hasViewers: true, channelID: id)
+                            return RelaySnapshot(hasViewers: true, hasLocalViewer: true, channelID: id)
                         }
                         if viewer.order > newestOrder {
                             newestOrder = viewer.order

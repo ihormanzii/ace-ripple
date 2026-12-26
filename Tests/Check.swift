@@ -78,7 +78,8 @@ struct CoreTests {
     @Test func offlineIdleTimerSurvivesPathChanges() {
         var state = RecoveryState()
         func probe(_ seconds: Int, viewers: Bool = false) -> RecoveryState.Action {
-            state.probe(hasViewers: viewers, now: .seconds(seconds), idleSeconds: 90)
+            state.probe(
+                RelaySnapshot(hasViewers: viewers, hasLocalViewer: viewers), now: .seconds(seconds), idleSeconds: 90)
         }
         #expect(probe(0, viewers: true) == .wait)
         #expect(probe(3) == .wait)
@@ -92,17 +93,37 @@ struct CoreTests {
         var state = RecoveryState()
         state.pathChanged(isOnline: false, now: .zero)
         for time in [0, 600] {
-            #expect(state.probe(hasViewers: true, now: .seconds(time), idleSeconds: 90) == .wait)
+            #expect(
+                state.probe(RelaySnapshot(hasViewers: true, hasLocalViewer: true), now: .seconds(time), idleSeconds: 90)
+                    == .wait)
         }
         for time in [601, 1200] {
-            #expect(state.probe(hasViewers: false, now: .seconds(time), idleSeconds: 0) == .wait)
+            #expect(
+                state.probe(
+                    RelaySnapshot(hasViewers: false, hasLocalViewer: false), now: .seconds(time), idleSeconds: 0)
+                    == .wait)
         }
+    }
+
+    @Test(arguments: [0, 90])
+    func tvDisconnectDoesNotRelaunchMacPlayer(idle: Int) {
+        var state = RecoveryState()
+        let tv = RelaySnapshot(hasViewers: true)
+        let empty = RelaySnapshot()
+        #expect(state.probe(tv, now: .zero, idleSeconds: idle) == .wait)
+        state.pathChanged(isOnline: false, now: .seconds(1))
+        #expect(state.probe(empty, now: .seconds(2), idleSeconds: idle) == .wait)
+        state.pathChanged(isOnline: true, now: .seconds(3))
+        #expect(state.probe(empty, now: .seconds(14), idleSeconds: idle) == .wait)
+        #expect(state.probe(empty, now: .seconds(92), idleSeconds: idle) == (idle == 0 ? .wait : .stop))
     }
 
     @Test func checkRecovery() {
         var state = RecoveryState()
         func check(_ seconds: Int, _ hasViewers: Bool, _ expected: RecoveryState.Action = .wait) {
-            let action = state.probe(hasViewers: hasViewers, now: .seconds(seconds), idleSeconds: 90)
+            let action = state.probe(
+                RelaySnapshot(hasViewers: hasViewers, hasLocalViewer: hasViewers), now: .seconds(seconds),
+                idleSeconds: 90)
             #expect(action == expected, "Unexpected action at \(seconds)s")
         }
         state.pathChanged(isOnline: false, now: .zero)
@@ -140,7 +161,10 @@ struct CoreTests {
         check(491, false, .stop)
         state = RecoveryState()
         for time in [0, 600] {
-            #expect(state.probe(hasViewers: false, now: .seconds(time), idleSeconds: 0) == .wait)
+            #expect(
+                state.probe(
+                    RelaySnapshot(hasViewers: false, hasLocalViewer: false), now: .seconds(time), idleSeconds: 0)
+                    == .wait)
         }
     }
 }
