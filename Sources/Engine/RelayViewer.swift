@@ -11,7 +11,7 @@ extension LiveRelay {
         private var header = Data()
         private var stream: RelayRequest?
         private(set) var order = 0
-        var activeID: String? { hasSentHeader ? stream?.channelID : nil }
+        private(set) var activeID: String?
         var isLocal: Bool { client.currentPath?.usesInterfaceType(.loopback) == true }
         private var session: URLSession?
         private var task: URLSessionDataTask?
@@ -111,7 +111,18 @@ extension LiveRelay {
             _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
             completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
         ) {
-            guard !isClosed, let http = response as? HTTPURLResponse, http.isSuccessful else {
+            guard !isClosed, let http = response as? HTTPURLResponse else {
+                completionHandler(.cancel)
+                return
+            }
+            guard http.isSuccessful else {
+                // Outpace can also return 404 for a transient provider failure.
+                switch http.statusCode {
+                case 400, 401, 403, 405, 416, 422:
+                    task = nil
+                    finish("\(http.statusCode) Client Error")
+                default: break
+                }
                 completionHandler(.cancel)
                 return
             }
@@ -119,9 +130,6 @@ extension LiveRelay {
             packetSize = isLive && http.mimeType?.lowercased() == "video/mp2t" ? Limits.transportPacketBytes : 1
             connectedAt = .now
             if !hasSentHeader {
-                if let stream, stream.selectsChannel {
-                    relay?.didStart(stream.channelID, order: order)
-                }
                 var fields = ""
                 for key in ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"] {
                     if let value = http.value(forHTTPHeaderField: key), !value.contains(where: { $0.isNewline }) {
@@ -146,6 +154,11 @@ extension LiveRelay {
             remainder = Data(bytes.suffix(tail))
             bytes.removeLast(tail)
             guard !bytes.isEmpty else { return }
+            // Headers alone do not prove the selected stream has playable data.
+            if activeID == nil, let stream {
+                activeID = stream.channelID
+                if stream.selectsChannel { relay?.didStart(stream.channelID, order: order) }
+            }
             let size = bytes.count
             queuedBytes += size
             if queuedBytes >= Limits.pauseBytes && !isPaused {
@@ -171,7 +184,7 @@ extension LiveRelay {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            guard !isClosed else { return }
+            guard !isClosed, task === self.task else { return }
             timeout.schedule(deadline: .distantFuture)
             if hasSentHeader && !isLive
                 && (task.response as? HTTPURLResponse)?.isSuccessful == true

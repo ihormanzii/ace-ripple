@@ -11,6 +11,7 @@ from collections import Counter
 host = "127.0.0.1"
 a, b, retry, fail = [ch * 40 for ch in "abcd"]
 shared, slow, local, remote = [ch * 40 for ch in "ef01"]
+empty, bad, unsupported, temporary = [ch * 40 for ch in "2345"]
 started, resume = threading.Event(), threading.Event()
 finish = {key: threading.Event() for key in (local, remote)}
 release = [threading.Event(), threading.Event()]
@@ -26,6 +27,17 @@ class Source(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         key = self.path[1:]
         calls[key] += 1
+        if key == empty:
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if key in (bad, unsupported):
+            self.send_error(400 if key == bad else 422)
+            return
+        if key == temporary and calls[key] == 1:
+            self.send_error(503)
+            return
         if key == slow:
             started.set()
             assert resume.wait(10)
@@ -111,6 +123,14 @@ with http.server.ThreadingHTTPServer((host, 0), Source) as server:
         assert partial.read() == b"bbb" and calls[b] == 2
         assert request("/live").read() == b.encode()
         print("PASS current channel, HEAD, validation, finite source, range")
+        assert request(channel(empty)).read() == b""
+        assert request("/live").read() == b.encode()
+        print("PASS empty response preserves current stream")
+        for key, code in [(bad, 400), (unsupported, 422)]:
+            assert request(channel(key)).status == code and calls[key] == 1
+        assert request("/live").read() == b.encode()
+        assert request(channel(temporary)).read() == temporary.encode() and calls[temporary] == 2
+        print("PASS permanent errors fail immediately, temporary errors retry")
         mac = request(channel(shared))
         tv = request("/live")
         assert mac.read(len(chunk)) == tv.read(len(chunk)) == chunk
