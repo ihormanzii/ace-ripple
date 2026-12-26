@@ -28,14 +28,31 @@ final class LiveRelay: Sendable {
         var nextOrder = 0
         var selectedOrder = 0
         var stopped = false
+        var readiness: NWListener.State = .setup
+
+        func snapshot(localID: String?) -> RelaySnapshot {
+            var snapshot = RelaySnapshot()
+            var newestOrder = 0
+            for viewer in viewers.values where viewer.isStreaming {
+                snapshot.hasViewers = true
+                guard let id = viewer.activeID else { continue }
+                if id == localID && viewer.isLocal {
+                    return RelaySnapshot(hasViewers: true, hasLocalViewer: true, channelID: id)
+                }
+                if viewer.order > newestOrder {
+                    newestOrder = viewer.order
+                    snapshot.channelID = id
+                }
+            }
+            return snapshot
+        }
     }
 
     private let queue = DispatchQueue(label: "com.ihormanzii.aceripple.relay", qos: .userInitiated)
     private let listener: NWListener
     private let state = Mutex(State())
-    private let listenerState = Mutex<NWListener.State>(.setup)
     let source: @Sendable (String) -> URL
-    var readiness: NWListener.State { listenerState.withLock { $0 } }
+    var readiness: NWListener.State { state.withLock { $0.readiness } }
 
     init(port: UInt16 = Channel.relayPort, loopback: Bool = false, source: @escaping @Sendable (String) -> URL) throws {
         self.source = source
@@ -45,7 +62,7 @@ final class LiveRelay: Sendable {
         guard let endpoint = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EINVAL) }
         listener = try NWListener(using: parameters, on: endpoint)
         listener.stateUpdateHandler = { [weak self] state in
-            self?.listenerState.withLock { $0 = state }
+            self?.state.withLock { $0.readiness = state }
         }
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else {
@@ -66,23 +83,7 @@ final class LiveRelay: Sendable {
     func snapshot(localID: String? = nil) async -> RelaySnapshot {
         await withCheckedContinuation { result in
             queue.async {
-                let snapshot = self.state.withLock { state in
-                    var snapshot = RelaySnapshot()
-                    var newestOrder = 0
-                    for viewer in state.viewers.values where viewer.isStreaming {
-                        snapshot.hasViewers = true
-                        guard let id = viewer.activeID else { continue }
-                        if id == localID && viewer.isLocal {
-                            return RelaySnapshot(hasViewers: true, hasLocalViewer: true, channelID: id)
-                        }
-                        if viewer.order > newestOrder {
-                            newestOrder = viewer.order
-                            snapshot.channelID = id
-                        }
-                    }
-                    return snapshot
-                }
-                result.resume(returning: snapshot)
+                result.resume(returning: self.state.withLock { $0.snapshot(localID: localID) })
             }
         }
     }

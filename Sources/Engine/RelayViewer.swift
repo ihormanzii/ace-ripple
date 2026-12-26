@@ -143,16 +143,20 @@ extension LiveRelay {
             completionHandler(.allow)
         }
 
+        // Forward complete blocks directly. Only retain the incomplete packet across reads.
+        static func completePackets(_ data: Data, size: Int, remainder: inout Data) -> Data {
+            if remainder.isEmpty && data.count.isMultiple(of: size) { return data }
+            let bytes = remainder.isEmpty ? data : remainder + data
+            let tail = bytes.count % size
+            remainder = Data(bytes.suffix(tail))
+            return bytes.dropLast(tail)
+        }
+
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             guard !isClosed else { return }
-            if !isPaused { scheduleStallTimeout() }
+            if isLive && !isPaused { scheduleStallTimeout() }
             if connectedAt.duration(to: .now) > Limits.stableStream { retries = 0 }
-            // Do not splice a partial TS packet onto the next upstream connection.
-            var bytes = remainder
-            bytes.append(data)
-            let tail = bytes.count % packetSize
-            remainder = Data(bytes.suffix(tail))
-            bytes.removeLast(tail)
+            let bytes = Self.completePackets(data, size: packetSize, remainder: &remainder)
             guard !bytes.isEmpty else { return }
             // Headers alone do not prove the selected stream has playable data.
             if activeID == nil, let stream {

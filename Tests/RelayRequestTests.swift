@@ -43,6 +43,22 @@ struct RelayRequestTests {
         #expect(stream.upstreamRequest(to: url) == request)
     }
 
+    @Test(arguments: [1, 7, 187, 188, 189, 376, 1024])
+    func packetBoundariesPreserveEveryByte(chunkSize: Int) {
+        let size = LiveRelay.Limits.transportPacketBytes
+        let input = Data((0..<(size * 8 + 17)).map { UInt8(truncatingIfNeeded: $0) })
+        var output = Data()
+        var remainder = Data()
+        for start in stride(from: 0, to: input.count, by: chunkSize) {
+            let part = input.dropFirst(start).prefix(chunkSize)
+            let bytes = LiveRelay.Viewer.completePackets(part, size: size, remainder: &remainder)
+            #expect(bytes.count.isMultiple(of: size))
+            output.append(bytes)
+        }
+        #expect(remainder.count == 17)
+        #expect(output + remainder == input)
+    }
+
     @Test func invalidMethod() {
         #expect(throws: RelayRequest.Failure.malformed) {
             try RelayRequest("POST /live HTTP/1.1", currentChannelID: current)
